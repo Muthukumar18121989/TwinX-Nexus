@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TwinX Nexus
 
-## Getting Started
+Product development tracker for the TwinX product team: requirements → UX → build → test → release, organised by project with per-project roles.
 
-First, run the development server:
+## Stack
+Next.js 15 (App Router) · TypeScript · Tailwind v4 · Radix/shadcn-style UI · TanStack Table · Prisma 6 + PostgreSQL (pgvector) · Auth.js v5
 
+## Run locally
 ```bash
+cp .env.example .env          # set DATABASE_URL and AUTH_SECRET
+npm install
+npx prisma migrate dev        # creates tables
+npm run db:seed               # demo org, users and the "TwinX Platform" project
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Sign in as `admin@twinx.dev` (or `ba@`, `po@`, `ux@`, `fe@`, `be@`, `architect@twinx.dev`) with password `TwinX!demo2026`.
+
+## Checks
+```bash
+npm run typecheck
+npm run build && npm start &
+npm run e2e                   # Playwright end-to-end checks (Phase 1: 19 checks)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Where things live
+- `src/server/rbac` — modules, levels, default matrix, `requirePageAccess` / `requireAccess`
+- `src/server/db.ts` — `projectDb(projectId)` injects `projectId` into every query on project-owned models
+- `src/server/audit.ts` — audit log with before/after diff
+- `src/components/data-table` — the shared table (sort, filter, group, columns, inline edit, bulk, saved views, CSV/XLSX)
+- `src/app/globals.css` — design tokens (light + dark); align with the TwinX Design System here
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Build phases
+1. ✅ Auth, RBAC, admin, projects dashboard, workspace shell, design system
+2. Requirements + document library
+3. UX module
+4. Frontend / Backend / Architecture
+5. Sprints, Testing, Deployments, Overview pipeline
+6. GitHub auto-import
+7. AI Assistant (RAG + actions)

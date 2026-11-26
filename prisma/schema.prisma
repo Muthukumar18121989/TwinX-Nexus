@@ -1,0 +1,1030 @@
+// TwinX Nexus — Prisma schema
+// Every project-owned model carries projectId; access goes through projectDb(projectId).
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ───────────── Enums ─────────────
+
+enum Role {
+  BA
+  PO
+  UX
+  FE
+  BE
+  ARCHITECT
+}
+
+enum Module {
+  REQUIREMENTS
+  UX
+  FRONTEND
+  BACKEND
+  ARCHITECTURE
+  SPRINTS
+  TESTING
+  DEPLOYMENTS
+  AI
+}
+
+enum AccessLevel {
+  NONE
+  VIEW
+  EDIT
+  APPROVE
+}
+
+enum ProjectPhase {
+  DISCOVERY
+  REQUIREMENTS
+  DESIGN
+  DEVELOPMENT
+  TESTING
+  RELEASE
+  LIVE
+}
+
+enum ApprovalState {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  CHANGES_REQUESTED
+}
+
+enum RequirementType {
+  FUNCTIONAL
+  NON_FUNCTIONAL
+  BUSINESS_RULE
+}
+
+enum Priority {
+  MUST
+  SHOULD
+  COULD
+  WONT
+}
+
+enum DesignStatus {
+  WIREFRAME
+  IN_DESIGN
+  IN_REVIEW
+  APPROVED
+  HANDED_OFF
+}
+
+enum BuildStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  CODE_REVIEW
+  QA
+  DONE
+}
+
+enum WorkStatus {
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  DONE
+}
+
+enum Environment {
+  DEV
+  QA
+  UAT
+  PROD
+}
+
+enum HttpMethod {
+  GET
+  POST
+  PUT
+  PATCH
+  DELETE
+}
+
+enum SprintStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+}
+
+enum TestType {
+  FUNCTIONAL
+  REGRESSION
+  UAT
+  API
+}
+
+enum TestResult {
+  NOT_RUN
+  PASS
+  FAIL
+  BLOCKED
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum DefectStatus {
+  OPEN
+  IN_PROGRESS
+  FIXED
+  VERIFIED
+  CLOSED
+  REOPENED
+}
+
+enum DeployStatus {
+  SUCCESS
+  FAILED
+  ROLLED_BACK
+  IN_PROGRESS
+}
+
+enum FlowNodeKind {
+  SCREEN
+  DECISION
+  ACTION
+  START
+  END
+}
+
+enum SyncStatus {
+  QUEUED
+  RUNNING
+  PREVIEW_READY
+  APPLIED
+  FAILED
+}
+
+enum AIRole {
+  USER
+  ASSISTANT
+  TOOL
+}
+
+// Polymorphic target used by Comment, Attachment, Approval, Link, Embedding.
+enum EntityType {
+  DOCUMENT
+  REQUIREMENT
+  EPIC
+  FEATURE
+  USER_STORY
+  IA_NODE
+  USER_FLOW
+  SCREEN
+  COMPONENT
+  API
+  SERVICE
+  ADR
+  SPRINT
+  TASK
+  TEST_CASE
+  TEST_RUN
+  DEFECT
+  RELEASE
+  DEPLOYMENT
+}
+
+// ───────────── Org, users, auth ─────────────
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  users           User[]
+  projects        Project[]
+  rolePermissions RolePermission[]
+  aiSettings      Json? // { enabled, model, allowActions }
+  githubTokenEnc  String? // org default PAT, AES-256-GCM
+}
+
+model User {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  email          String       @unique
+  name           String?
+  image          String?
+  passwordHash   String?
+  isAdmin        Boolean      @default(false)
+  isActive       Boolean      @default(true)
+  emailVerified  DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  accounts        Account[]
+  sessions        Session[]
+  memberships     ProjectMember[]
+  notifications   Notification[]
+  aiConversations AIConversation[]
+  savedViews      SavedView[]
+}
+
+// Auth.js adapter models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expires      DateTime
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Invite {
+  id             String    @id @default(cuid())
+  organizationId String
+  email          String
+  token          String    @unique
+  projectId      String?
+  role           Role?
+  invitedById    String
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+// ───────────── Projects & RBAC ─────────────
+
+model Project {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  key            String // short code used in IDs and URLs, e.g. "TWX"
+  name           String
+  description    String?
+  phase          ProjectPhase @default(DISCOVERY)
+  ownerId        String?
+  color          String?
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  members         ProjectMember[]
+  rolePermissions RolePermission[]
+  counters        IdCounter[]
+  documents       Document[]
+  folders         Folder[]
+  requirements    Requirement[]
+  epics           Epic[]
+  features        Feature[]
+  userStories     UserStory[]
+  prds            PrdDoc[]
+  iaNodes         IANode[]
+  userFlows       UserFlow[]
+  screens         Screen[]
+  components      Component[]
+  repoConnections RepoConnection[]
+  apis            Api[]
+  services        Service[]
+  adrs            Adr[]
+  diagrams        Diagram[]
+  techItems       TechItem[]
+  sprints         Sprint[]
+  tasks           Task[]
+  testCases       TestCase[]
+  testRuns        TestRun[]
+  defects         Defect[]
+  releases        Release[]
+  deployments     Deployment[]
+  comments        Comment[]
+  attachments     Attachment[]
+  approvals       Approval[]
+  links           EntityLink[]
+  activity        AuditLog[]
+  notifications   Notification[]
+  aiConversations AIConversation[]
+  embeddings      Embedding[]
+  savedViews      SavedView[]
+
+  @@unique([organizationId, key])
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+// projectId null = org-wide default; set = per-project override.
+model RolePermission {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  projectId      String?
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  role           Role
+  module         Module
+  level          AccessLevel
+
+  @@unique([organizationId, projectId, role, module])
+}
+
+// Per-project sequence for human IDs (TWX-REQ-001, TWX-SCR-014 …)
+model IdCounter {
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  prefix    String
+  value     Int     @default(0)
+
+  @@id([projectId, prefix])
+}
+
+// ───────────── Requirements space ─────────────
+
+model Folder {
+  id        String     @id @default(cuid())
+  projectId String
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    Folder?    @relation("FolderTree", fields: [parentId], references: [id])
+  children  Folder[]   @relation("FolderTree")
+  name      String
+  documents Document[]
+}
+
+model Document {
+  id           String            @id @default(cuid())
+  projectId    String
+  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  folderId     String?
+  folder       Folder?           @relation(fields: [folderId], references: [id])
+  title        String
+  kind         String // PRD, BRD, MEETING_NOTES, OTHER
+  tags         String[]
+  currentVerId String?
+  uploadedById String
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  versions     DocumentVersion[]
+  requirements Requirement[]
+
+  @@index([projectId])
+}
+
+model DocumentVersion {
+  id            String   @id @default(cuid())
+  projectId     String
+  documentId    String
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  version       Int
+  storageKey    String
+  fileName      String
+  mimeType      String
+  sizeBytes     Int
+  checksum      String
+  extractedText String?  @db.Text
+  scanStatus    String   @default("PENDING") // PENDING, CLEAN, REJECTED
+  uploadedById  String
+  createdAt     DateTime @default(now())
+
+  @@unique([documentId, version])
+}
+
+model Requirement {
+  id                 String          @id @default(cuid())
+  projectId          String
+  project            Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code               String // TWX-REQ-001
+  title              String
+  description        Json? // rich text (Tiptap JSON)
+  type               RequirementType @default(FUNCTIONAL)
+  priority           Priority        @default(SHOULD)
+  status             ApprovalState   @default(DRAFT)
+  ownerId            String?
+  sourceDocumentId   String?
+  sourceDocument     Document?       @relation(fields: [sourceDocumentId], references: [id])
+  acceptanceCriteria Json?
+  version            Int             @default(1)
+  lockedAt           DateTime?
+  snapshot           Json? // last approved version
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@unique([projectId, code])
+  @@index([projectId, status])
+}
+
+model Epic {
+  id          String        @id @default(cuid())
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code        String
+  title       String
+  description String?
+  status      ApprovalState @default(DRAFT)
+  ownerId     String?
+  features    Feature[]
+
+  @@unique([projectId, code])
+}
+
+model Feature {
+  id          String        @id @default(cuid())
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  epicId      String
+  epic        Epic          @relation(fields: [epicId], references: [id], onDelete: Cascade)
+  code        String
+  title       String
+  description String?
+  status      ApprovalState @default(DRAFT)
+  stories     UserStory[]
+
+  @@unique([projectId, code])
+}
+
+model UserStory {
+  id                 String        @id @default(cuid())
+  projectId          String
+  project            Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  featureId          String
+  feature            Feature       @relation(fields: [featureId], references: [id], onDelete: Cascade)
+  code               String
+  asA                String
+  iWant              String
+  soThat             String
+  acceptanceCriteria Json?
+  points             Int?
+  status             ApprovalState @default(DRAFT)
+  flows              UserFlow[]
+
+  @@unique([projectId, code])
+}
+
+model PrdDoc {
+  id        String        @id @default(cuid())
+  projectId String
+  project   Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title     String
+  template  String // PRD, BRD, FEATURE_BRIEF
+  content   Json // Tiptap JSON
+  status    ApprovalState @default(DRAFT)
+  authorId  String
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+// ───────────── UX ─────────────
+
+model IANode {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    IANode?  @relation("IATree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  IANode[] @relation("IATree")
+  label     String
+  order     Int      @default(0)
+  screenId  String?
+  screen    Screen?  @relation(fields: [screenId], references: [id])
+  status    String   @default("PLANNED")
+}
+
+model UserFlow {
+  id        String        @id @default(cuid())
+  projectId String
+  project   Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code      String
+  name      String
+  persona   String?
+  status    ApprovalState @default(DRAFT)
+  nodes     FlowNode[]
+  edges     FlowEdge[]
+  stories   UserStory[]
+  screens   Screen[]
+
+  @@unique([projectId, code])
+}
+
+model FlowNode {
+  id       String       @id @default(cuid())
+  flowId   String
+  flow     UserFlow     @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  kind     FlowNodeKind
+  label    String
+  x        Float
+  y        Float
+  screenId String?
+}
+
+model FlowEdge {
+  id       String   @id @default(cuid())
+  flowId   String
+  flow     UserFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  sourceId String
+  targetId String
+  label    String?
+}
+
+model Screen {
+  id              String       @id @default(cuid())
+  projectId       String
+  project         Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code            String // TWX-SCR-001
+  name            String
+  module          String?
+  route           String?
+  filePath        String? // from GitHub import
+  thumbnailKey    String?
+  figmaUrl        String?
+  designStatus    DesignStatus @default(WIREFRAME)
+  designerId      String?
+  flowId          String?
+  flow            UserFlow?    @relation(fields: [flowId], references: [id])
+  version         Int          @default(1)
+  responsiveNotes Json? // { desktop, tablet, mobile }
+  a11yNotes       String?
+  aiSummary       String?      @db.Text
+  readyForDevAt   DateTime?
+  // Frontend build tracking
+  buildStatus     BuildStatus  @default(NOT_STARTED)
+  buildPercent    Int          @default(0)
+  developerId     String?
+  sprintId        String?
+  sprint          Sprint?      @relation(fields: [sprintId], references: [id])
+  branch          String?
+  prUrl           String?
+  prStatus        String?
+  storyPoints     Int?
+  startDate       DateTime?
+  dueDate         DateTime?
+  blockers        String?
+  checklist       Json? // { uiBuilt, responsive, apiIntegrated, unitTests, a11y, designQa }
+  stagingShotKey  String?
+  sourceHash      String? // last imported file hash, to detect changes
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  components ScreenComponent[]
+  iaNodes    IANode[]
+  hotspots   Hotspot[]
+
+  @@unique([projectId, code])
+  @@index([projectId, designStatus])
+}
+
+model Component {
+  id          String            @id @default(cuid())
+  projectId   String
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  category    String?
+  props       Json? // [{ name, type, default }]
+  variants    String[]
+  usageNotes  String?
+  aiSummary   String?           @db.Text
+  screens     ScreenComponent[]
+
+  @@unique([projectId, name])
+}
+
+model ScreenComponent {
+  id               String     @id @default(cuid())
+  projectId        String
+  screenId         String
+  screen           Screen     @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  componentId      String
+  component        Component  @relation(fields: [componentId], references: [id], onDelete: Cascade)
+  instanceName     String?
+  variant          String?
+  states           String[] // default, hover, disabled, error, loading
+  functionality    String?    @db.Text
+  validationRules  String?
+  dataBinding      String? // API / data binding notes
+  interactions     String? // navigation targets
+  order            Int        @default(0)
+  hotspots         Hotspot[]
+}
+
+model Hotspot {
+  id                String           @id @default(cuid())
+  screenId          String
+  screen            Screen           @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  screenComponentId String?
+  screenComponent   ScreenComponent? @relation(fields: [screenComponentId], references: [id], onDelete: SetNull)
+  x                 Float // percent of image width
+  y                 Float
+  w                 Float
+  h                 Float
+  note              String?
+}
+
+// ───────────── GitHub import ─────────────
+
+model RepoConnection {
+  id             String        @id @default(cuid())
+  projectId      String
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  repoUrl        String
+  owner          String
+  repo           String
+  branch         String        @default("main")
+  tokenEncrypted String? // AES-256-GCM, key from env
+  installationId Int? // when using the GitHub App
+  framework      String?
+  lastSyncedSha  String?
+  webhookSecret  String?
+  createdAt      DateTime      @default(now())
+  syncRuns       RepoSyncRun[]
+}
+
+model RepoSyncRun {
+  id           String         @id @default(cuid())
+  projectId    String
+  connectionId String
+  connection   RepoConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  commitSha    String?
+  status       SyncStatus     @default(QUEUED)
+  trigger      String // MANUAL, WEBHOOK
+  preview      Json? // [{ route, filePath, components, match: NEW|MATCH|CHANGED, screenId? }]
+  diff         Json?
+  error        String?
+  startedAt    DateTime       @default(now())
+  finishedAt   DateTime?
+}
+
+// ───────────── Backend & Architecture ─────────────
+
+model Api {
+  id             String        @id @default(cuid())
+  projectId      String
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code           String
+  method         HttpMethod
+  path           String
+  description    String?
+  requestSchema  Json?
+  responseSchema Json?
+  ownerId        String?
+  status         BuildStatus   @default(NOT_STARTED)
+  sprintId       String?
+  testStatus     TestResult    @default(NOT_RUN)
+  environments   Environment[]
+  serviceId      String?
+  service        Service?      @relation(fields: [serviceId], references: [id])
+
+  @@unique([projectId, method, path])
+}
+
+model Service {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  kind      String // SERVICE, DATABASE, QUEUE
+  tables    String[]
+  ownerId   String?
+  status    String   @default("ACTIVE")
+  apis      Api[]
+}
+
+model Adr {
+  id           String        @id @default(cuid())
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code         String // ADR-001
+  title        String
+  context      String        @db.Text
+  decision     String        @db.Text
+  consequences String        @db.Text
+  status       ApprovalState @default(DRAFT)
+  decidedAt    DateTime?
+
+  @@unique([projectId, code])
+}
+
+model Diagram {
+  id         String  @id @default(cuid())
+  projectId  String
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title      String
+  kind       String // MERMAID, DRAWIO, IMAGE
+  source     String? @db.Text
+  storageKey String?
+}
+
+// Tech stack, environments, integrations, NFRs in one registry.
+model TechItem {
+  id        String  @id @default(cuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  category  String // STACK, ENVIRONMENT, INTEGRATION, NFR
+  name      String
+  details   Json?
+  status    String?
+}
+
+// ───────────── Sprints ─────────────
+
+model Sprint {
+  id        String       @id @default(cuid())
+  projectId String
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  goal      String?
+  startDate DateTime
+  endDate   DateTime
+  capacity  Int?
+  status    SprintStatus @default(PLANNED)
+  tasks     Task[]
+  screens   Screen[]
+  testRuns  TestRun[]
+  snapshots Json? // daily remaining points for burndown
+
+  @@index([projectId, status])
+}
+
+model Task {
+  id            String     @id @default(cuid())
+  projectId     String
+  project       Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code          String
+  title         String
+  description   String?
+  status        WorkStatus @default(TODO)
+  assigneeId    String?
+  points        Int?
+  sprintId      String?
+  sprint        Sprint?    @relation(fields: [sprintId], references: [id])
+  carriedFromId String? // sprint it was carried over from
+  order         Float      @default(0)
+  dueDate       DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@unique([projectId, code])
+}
+
+// ───────────── Testing ─────────────
+
+model TestCase {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code       String
+  title      String
+  steps      Json
+  expected   String
+  type       TestType  @default(FUNCTIONAL)
+  priority   Priority  @default(SHOULD)
+  assigneeId String?
+  runs       TestRun[]
+
+  @@unique([projectId, code])
+}
+
+model TestRun {
+  id           String     @id @default(cuid())
+  projectId    String
+  project      Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  testCaseId   String
+  testCase     TestCase   @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+  sprintId     String?
+  sprint       Sprint?    @relation(fields: [sprintId], references: [id])
+  build        String?
+  result       TestResult @default(NOT_RUN)
+  defectId     String?
+  executedById String?
+  executedAt   DateTime?
+}
+
+model Defect {
+  id         String       @id @default(cuid())
+  projectId  String
+  project    Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code       String
+  title      String
+  details    String?
+  severity   Severity     @default(MEDIUM)
+  status     DefectStatus @default(OPEN)
+  assigneeId String?
+  screenId   String?
+  createdAt  DateTime     @default(now())
+
+  @@unique([projectId, code])
+}
+
+// ───────────── Deployments ─────────────
+
+model Release {
+  id           String        @id @default(cuid())
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version      String
+  notes        String?       @db.Text
+  plannedAt    DateTime?
+  checklist    Json? // readiness items
+  signOffs     Json? // { PO: {userId, at}, ARCHITECT: …, QA: … }
+  deployments  Deployment[]
+
+  @@unique([projectId, version])
+}
+
+model Deployment {
+  id           String       @id @default(cuid())
+  projectId    String
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  releaseId    String
+  release      Release      @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  environment  Environment
+  status       DeployStatus @default(IN_PROGRESS)
+  deployedById String?
+  deployedAt   DateTime     @default(now())
+
+  @@index([projectId, environment])
+}
+
+// ───────────── Cross-cutting ─────────────
+
+// Generic many-to-many traceability: requirement ↔ screen ↔ task ↔ test ↔ API ↔ release.
+model EntityLink {
+  id         String     @id @default(cuid())
+  projectId  String
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fromType   EntityType
+  fromId     String
+  toType     EntityType
+  toId       String
+  createdAt  DateTime   @default(now())
+
+  @@unique([fromType, fromId, toType, toId])
+  @@index([projectId, toType, toId])
+}
+
+model Comment {
+  id         String     @id @default(cuid())
+  projectId  String
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  entityType EntityType
+  entityId   String
+  authorId   String
+  body       String     @db.Text
+  mentions   String[]
+  parentId   String?
+  createdAt  DateTime   @default(now())
+  editedAt   DateTime?
+
+  @@index([entityType, entityId])
+}
+
+model Attachment {
+  id         String     @id @default(cuid())
+  projectId  String
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  entityType EntityType
+  entityId   String
+  storageKey String
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  uploadedBy String
+  createdAt  DateTime   @default(now())
+}
+
+model Approval {
+  id          String        @id @default(cuid())
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  entityType  EntityType
+  entityId    String
+  fromState   ApprovalState
+  toState     ApprovalState
+  actorId     String
+  comment     String?
+  createdAt   DateTime      @default(now())
+
+  @@index([entityType, entityId])
+}
+
+// Audit log doubles as the activity feed.
+model AuditLog {
+  id         String   @id @default(cuid())
+  projectId  String?
+  project    Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actorId    String
+  action     String // CREATE, UPDATE, DELETE, APPROVE, LOGIN, PERMISSION_CHANGE …
+  entityType String
+  entityId   String
+  summary    String?
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  @@index([projectId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  kind      String // ASSIGNED, APPROVAL_REQUESTED, MENTION, STATUS_CHANGED
+  title     String
+  href      String?
+  readAt    DateTime?
+  emailedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+model SavedView {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  table     String // e.g. "requirements"
+  name      String
+  shared    Boolean  @default(false)
+  state     Json // filters, sort, grouping, columns, density
+  createdAt DateTime @default(now())
+}
+
+// ───────────── AI ─────────────
+
+model AIConversation {
+  id        String      @id @default(cuid())
+  projectId String
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String?
+  createdAt DateTime    @default(now())
+  messages  AIMessage[]
+}
+
+model AIMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           AIRole
+  content        Json
+  citations      Json? // [{ entityType, entityId, label, href }]
+  pendingAction  Json? // proposed action awaiting confirmation
+  createdAt      DateTime       @default(now())
+}
+
+model Embedding {
+  id         String                       @id @default(cuid())
+  projectId  String
+  project    Project                      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  module     Module // used to drop chunks the asker cannot view
+  entityType EntityType
+  entityId   String
+  chunkIndex Int
+  content    String                       @db.Text
+  vector     Unsupported("vector(1024)")?
+  updatedAt  DateTime                     @updatedAt
+
+  @@unique([entityType, entityId, chunkIndex])
+  @@index([projectId, module])
+}
