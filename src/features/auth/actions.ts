@@ -12,7 +12,7 @@ export async function passwordSignIn(_: unknown, form: FormData) {
     await signIn("credentials", {
       email: String(form.get("email") ?? "").toLowerCase(),
       password: String(form.get("password") ?? ""),
-      redirectTo: String(form.get("callbackUrl") || "/projects"),
+      redirectTo: String(form.get("callbackUrl") || "/dashboard"),
     });
     return { error: null };
   } catch (e) {
@@ -22,12 +22,12 @@ export async function passwordSignIn(_: unknown, form: FormData) {
 }
 
 export async function providerSignIn(provider: "google" | "microsoft-entra-id") {
-  await signIn(provider, { redirectTo: "/projects" });
+  await signIn(provider, { redirectTo: "/dashboard" });
 }
 
 export async function emailSignIn(_: unknown, form: FormData) {
   try {
-    await signIn("nodemailer", { email: String(form.get("email") ?? "").toLowerCase(), redirectTo: "/projects" });
+    await signIn("nodemailer", { email: String(form.get("email") ?? "").toLowerCase(), redirectTo: "/dashboard" });
     return { error: null };
   } catch (e) {
     if (e instanceof AuthError) return { error: "We couldn’t send a link to that address." };
@@ -52,6 +52,6 @@ export async function acceptInvite(_: unknown, form: FormData) {
   });
   await prisma.invite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } });
   await audit({ actorId: user.id, projectId: invite.projectId, action: "UPDATE", entityType: "User", entityId: user.id, summary: `${user.email} accepted their invite` });
-  await signIn("credentials", { email: invite.email, password: parsed.data.password, redirectTo: "/projects" });
+  await signIn("credentials", { email: invite.email, password: parsed.data.password, redirectTo: "/dashboard" });
   return { error: null };
 }

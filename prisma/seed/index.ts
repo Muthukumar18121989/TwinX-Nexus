@@ -13,6 +13,20 @@ const ago = (d: number) => new Date(Date.now() - d * day);
 const ahead = (d: number) => new Date(Date.now() + d * day);
 
 async function main() {
+  // Deploy builds run the seed with SEED_IF_EMPTY=1: seed a fresh database once,
+  // and leave an existing one (with real data) untouched on every later deploy.
+  if (process.env.SEED_IF_EMPTY === "1" && (await prisma.organization.count()) > 0) {
+    // One exception: a database that still holds only an older demo seed (every user is a
+    // @twinx.dev demo login and the role-dashboard logins don't exist yet) is re-seeded once,
+    // so the role dashboards have data. Any real user in the database stops this.
+    const realUsers = await prisma.user.count({ where: { NOT: { email: { endsWith: "@twinx.dev" } } } });
+    const hasCurrentDemo = (await prisma.user.count({ where: { email: "head@twinx.dev" } })) > 0;
+    if (realUsers > 0 || hasCurrentDemo) {
+      console.log("Database already has data; skipping seed.");
+      return;
+    }
+    console.log("Older demo data found; refreshing it for role dashboards.");
+  }
   console.log("Resetting database…");
   await prisma.$executeRawUnsafe(`
     DO $$ DECLARE r RECORD; BEGIN
@@ -40,11 +54,13 @@ async function main() {
     { key: "arch", name: "Elena Petrova", email: "architect@twinx.dev", role: "ARCHITECT" },
     { key: "fe2", name: "Diego Alvarez", email: "fe2@twinx.dev", role: "FE" },
     { key: "ux2", name: "Hana Kim", email: "ux2@twinx.dev", role: "UX" },
+    { key: "head", name: "Rajesh Iyer", email: "head@twinx.dev" },
+    { key: "pm", name: "Meera Nair", email: "pm@twinx.dev", role: "PM" },
   ];
   const u: Record<string, { id: string }> = {};
   for (const p of people) {
     u[p.key] = await prisma.user.create({
-      data: { organizationId: org.id, name: p.name, email: p.email, isAdmin: !!p.isAdmin, passwordHash, emailVerified: new Date() },
+      data: { organizationId: org.id, name: p.name, email: p.email, isAdmin: !!p.isAdmin, isProjectHead: p.key === "head", passwordHash, emailVerified: new Date() },
     });
   }
 
@@ -72,6 +88,7 @@ async function main() {
     [twx.id, "ba", "BA"], [twx.id, "po", "PO"], [twx.id, "ux", "UX"], [twx.id, "fe", "FE"], [twx.id, "be", "BE"], [twx.id, "arch", "ARCHITECT"], [twx.id, "fe2", "FE"], [twx.id, "ux2", "UX"],
     [asm.id, "po", "PO"], [asm.id, "ux", "UX"], [asm.id, "ux2", "UX"], [asm.id, "fe", "FE"], [asm.id, "be", "BE"],
     [fsa.id, "ba", "BA"], [fsa.id, "po", "PO"], [fsa.id, "ux", "UX"],
+    [twx.id, "pm", "PM"], [asm.id, "pm", "PM"], [asm.id, "arch", "ARCHITECT"],
   ];
   await prisma.projectMember.createMany({ data: memberships.map(([projectId, k, role]) => ({ projectId, userId: u[k].id, role })) });
 
@@ -122,7 +139,9 @@ async function main() {
         projectId: twx.id, code: `TWX-SCR-${String(n).padStart(3, "0")}`, name, module, route, designStatus, buildStatus,
         buildPercent: pct, designerId: n % 2 ? u.ux.id : u.ux2.id, developerId: u[dev].id, sprintId: sprints[sprintNo - 1].id,
         storyPoints: [3, 5, 8][n % 3], readyForDevAt: designStatus === "HANDED_OFF" ? ago(30 - n) : null,
-        blockers: name === "Alerts" ? "Waiting on alert severity API (TWX-API-012)" : null,
+        blockers: name === "Alerts" ? "Waiting on alert severity API (TWX-API-012)" : name === "Asset 3D viewer" ? "3D model export from CAD vendor not delivered" : null,
+        startDate: buildStatus === "NOT_STARTED" ? null : ago(20 - n),
+        dueDate: buildStatus === "DONE" ? null : ({ Dashboard: ago(2), "Asset detail": ahead(3), "Asset 3D viewer": ago(4), Alerts: ahead(1), "Work orders": ahead(6), "Alert rule editor": ahead(12), "Telemetry explorer": ahead(14), Reports: ahead(25), Settings: ahead(20), "Notifications centre": ahead(26) } as Record<string, Date>)[name] ?? null,
       },
     });
   }
@@ -133,7 +152,7 @@ async function main() {
   await prisma.idCounter.create({ data: { projectId: asm.id, prefix: "SCR", value: 3 } });
 
   // ── Requirements (minimal for Phase 1 KPIs; Phase 2 expands) ──
-  const reqs: [string, "APPROVED" | "IN_REVIEW" | "DRAFT"][] = [
+  const reqs: [string, "APPROVED" | "IN_REVIEW" | "DRAFT" | "CHANGES_REQUESTED"][] = [
     ["Users sign in with SSO or email", "APPROVED"],
     ["Role-based access per project", "APPROVED"],
     ["Asset hierarchy browsing", "APPROVED"],
@@ -142,6 +161,8 @@ async function main() {
     ["Exportable compliance reports", "DRAFT"],
     ["Work order creation from an alert", "IN_REVIEW"],
     ["Audit trail of all changes", "APPROVED"],
+    ["Offline mode for field tablets", "CHANGES_REQUESTED"],
+    ["Asset health score on the dashboard", "DRAFT"],
   ];
   for (const [i, [title, status]] of reqs.entries()) {
     await prisma.requirement.create({
@@ -151,20 +172,77 @@ async function main() {
   await prisma.idCounter.create({ data: { projectId: twx.id, prefix: "REQ", value: reqs.length } });
 
   // ── Tasks in the active sprint ──
-  const taskTitles = ["Wire alert API to list", "Asset detail tabs", "3D viewer camera controls", "Dashboard KPI tiles", "Work order form validation", "Alert severity endpoint", "Telemetry pagination", "QA: dashboard regression"];
-  for (const [i, title] of taskTitles.entries()) {
+  // [title, points, status, assignee, due in days (negative = overdue)]
+  const taskDefs: [string, number, "TODO" | "IN_PROGRESS" | "BLOCKED" | "DONE", string, number | null][] = [
+    ["Wire alert API to list", 2, "DONE", "fe", null],
+    ["Asset detail tabs", 3, "DONE", "fe", null],
+    ["3D viewer camera controls", 5, "IN_PROGRESS", "fe2", -1],
+    ["Dashboard KPI tiles", 3, "DONE", "fe", null],
+    ["Work order form validation", 2, "IN_PROGRESS", "fe2", 3],
+    ["Alert severity endpoint", 5, "BLOCKED", "be", -2],
+    ["Telemetry pagination", 3, "TODO", "be", 4],
+    ["QA: dashboard regression", 2, "TODO", "fe2", 5],
+    ["Alert list keyboard navigation", 2, "IN_PROGRESS", "fe", -1],
+    ["Telemetry explorer hi-fi mockups", 3, "IN_PROGRESS", "ux", 2],
+    ["Usability test: work orders", 2, "TODO", "ux2", 6],
+    ["Acceptance criteria for alert rules", 2, "TODO", "ba", -1],
+    ["ADR: time-series storage", 3, "IN_PROGRESS", "arch", 3],
+    ["Load test the telemetry API", 3, "BLOCKED", "arch", 5],
+  ];
+  for (const [i, [title, points, status, who, due]] of taskDefs.entries()) {
     await prisma.task.create({
       data: {
-        projectId: twx.id, code: `TWX-TSK-${String(i + 1).padStart(3, "0")}`, title, sprintId: sprints[3].id, points: [2, 3, 5, 3, 2, 5, 3, 2][i],
-        status: (["DONE", "DONE", "IN_PROGRESS", "DONE", "IN_PROGRESS", "BLOCKED", "TODO", "TODO"] as const)[i],
-        assigneeId: [u.fe.id, u.fe.id, u.fe2.id, u.fe.id, u.fe2.id, u.be.id, u.be.id, u.fe2.id][i],
+        projectId: twx.id, code: `TWX-TSK-${String(i + 1).padStart(3, "0")}`, title, sprintId: sprints[3].id, points, status,
+        assigneeId: u[who].id, dueDate: due === null ? null : due < 0 ? ago(-due) : ahead(due),
       },
     });
   }
+  await prisma.idCounter.create({ data: { projectId: twx.id, prefix: "TSK", value: taskDefs.length } });
+
+  // ── APIs (Backend) ──
+  const apiDefs: ["GET" | "POST" | "PUT" | "PATCH" | "DELETE", string, "NOT_STARTED" | "IN_PROGRESS" | "CODE_REVIEW" | "QA" | "DONE", string][] = [
+    ["GET", "/api/assets", "DONE", "be"],
+    ["GET", "/api/assets/{id}", "DONE", "be"],
+    ["GET", "/api/alerts", "QA", "be"],
+    ["PATCH", "/api/alerts/{id}/severity", "IN_PROGRESS", "be"],
+    ["GET", "/api/telemetry", "CODE_REVIEW", "be"],
+    ["POST", "/api/work-orders", "IN_PROGRESS", "be"],
+    ["GET", "/api/reports/compliance", "NOT_STARTED", "be"],
+  ];
+  for (const [i, [method, path, status, who]] of apiDefs.entries()) {
+    await prisma.api.create({ data: { projectId: twx.id, code: `TWX-API-${String(i + 1).padStart(3, "0")}`, method, path, status, ownerId: u[who].id, environments: status === "DONE" ? ["DEV", "QA", "UAT"] : ["DEV"] } });
+  }
+
+  // ── Asset Monitoring sprint work ──
+  const asmSprint = await prisma.sprint.findFirstOrThrow({ where: { projectId: asm.id, status: "ACTIVE" } });
+  const asmTasks: [string, number, "TODO" | "IN_PROGRESS" | "BLOCKED" | "DONE", string, number | null][] = [
+    ["Plant overview wireframe review", 2, "DONE", "ux2", null],
+    ["Sensor detail layout", 3, "IN_PROGRESS", "ux2", 2],
+    ["Telemetry ingestion spike", 5, "IN_PROGRESS", "be", -1],
+    ["Chart component evaluation", 3, "TODO", "fe", 5],
+    ["Alarm timeline data contract", 2, "BLOCKED", "be", 1],
+  ];
+  for (const [i, [title, points, status, who, due]] of asmTasks.entries()) {
+    await prisma.task.create({ data: { projectId: asm.id, code: `ASM-TSK-${String(i + 1).padStart(3, "0")}`, title, sprintId: asmSprint.id, points, status, assigneeId: u[who].id, dueDate: due === null ? null : due < 0 ? ago(-due) : ahead(due) } });
+  }
+  await prisma.idCounter.create({ data: { projectId: asm.id, prefix: "TSK", value: asmTasks.length } });
+
+  // ── Field Service App requirements (BA drafts, PO reviews) ──
+  for (const [i, [title, status]] of ([["Technicians see today's work orders offline", "IN_REVIEW"], ["Photo capture on inspections", "DRAFT"], ["Sync conflicts resolved by last editor", "CHANGES_REQUESTED"], ["Barcode scan to identify an asset", "IN_REVIEW"]] as const).entries()) {
+    await prisma.requirement.create({ data: { projectId: fsa.id, code: `FSA-REQ-${String(i + 1).padStart(3, "0")}`, title, status, ownerId: u.ba.id, priority: "MUST" } });
+  }
+  await prisma.idCounter.create({ data: { projectId: fsa.id, prefix: "REQ", value: 4 } });
 
   // ── Defects ──
-  for (const [i, [title, sev]] of ([["Dashboard tiles overlap at 1280px", "MEDIUM"], ["Alert list doesn't refresh", "HIGH"], ["Login error message not announced to screen readers", "MEDIUM"]] as const).entries()) {
-    await prisma.defect.create({ data: { projectId: twx.id, code: `TWX-BUG-${String(i + 1).padStart(3, "0")}`, title, severity: sev, assigneeId: u.fe.id } });
+  const bugs: [string, "CRITICAL" | "HIGH" | "MEDIUM" | "LOW", string, "OPEN" | "IN_PROGRESS" | "REOPENED"][] = [
+    ["Dashboard tiles overlap at 1280px", "MEDIUM", "fe", "OPEN"],
+    ["Alert list doesn't refresh", "HIGH", "fe", "IN_PROGRESS"],
+    ["Login error message not announced to screen readers", "MEDIUM", "fe", "OPEN"],
+    ["Telemetry API times out above 10k points", "CRITICAL", "be", "OPEN"],
+    ["Asset list sort resets after paging", "LOW", "fe2", "REOPENED"],
+  ];
+  for (const [i, [title, sev, who, status]] of bugs.entries()) {
+    await prisma.defect.create({ data: { projectId: twx.id, code: `TWX-BUG-${String(i + 1).padStart(3, "0")}`, title, severity: sev, assigneeId: u[who].id, status } });
   }
 
   // ── Releases & deployments ──
@@ -174,12 +252,19 @@ async function main() {
     { version: "v0.9.1", at: ago(2), envs: ["DEV", "QA"] as const },
   ];
   for (const r of releases) {
-    const rel = await prisma.release.create({ data: { projectId: twx.id, version: r.version, plannedAt: r.at, notes: `Release ${r.version}` } });
+    const rel = await prisma.release.create({
+      data: {
+        projectId: twx.id, version: r.version, plannedAt: r.at, notes: `Release ${r.version}`,
+        // v0.9.1 is waiting on the PO; v0.8.0 and v0.9.0 are fully signed off.
+        signOffs: r.version === "v0.9.1" ? { ARCHITECT: { userId: u.arch.id, at: ago(1).toISOString() } } : { PO: { userId: u.po.id, at: r.at.toISOString() }, ARCHITECT: { userId: u.arch.id, at: r.at.toISOString() } },
+      },
+    });
     for (const [i, env] of r.envs.entries()) {
       await prisma.deployment.create({ data: { projectId: twx.id, releaseId: rel.id, environment: env, status: "SUCCESS", deployedById: u.be.id, deployedAt: new Date(r.at.getTime() + i * day * 0.5) } });
     }
   }
   await prisma.release.create({ data: { projectId: twx.id, version: "v1.0.0", plannedAt: ahead(12), notes: "General availability" } });
+  await prisma.release.create({ data: { projectId: asm.id, version: "v0.1.0", plannedAt: ahead(18), notes: "Pilot with one plant" } });
 
   // ── Activity & notifications ──
   const acts: [string, string, string, number][] = [
@@ -200,11 +285,13 @@ async function main() {
       { userId: u.admin.id, projectId: asm.id, kind: "MENTION", title: "Hana mentioned you on Plant overview", href: "/p/ASM/ux", createdAt: ago(1.2), readAt: ago(1) },
       { userId: u.fe.id, projectId: twx.id, kind: "ASSIGNED", title: "You were assigned TWX-BUG-002", href: "/p/TWX/testing", createdAt: ago(0.2) },
       { userId: u.po.id, projectId: twx.id, kind: "APPROVAL_REQUESTED", title: "Alert rule editor is ready for design review", href: "/p/TWX/ux", createdAt: ago(0.3) },
+      { userId: u.head.id, projectId: twx.id, kind: "APPROVAL_REQUESTED", title: "Release v0.9.1 is waiting for sign-off", href: "/dashboard", createdAt: ago(0.2) },
+      { userId: u.pm.id, projectId: twx.id, kind: "STATUS_CHANGED", title: "Alert severity endpoint is blocked", href: "/p/TWX/sprints", createdAt: ago(0.5) },
     ],
   });
 
   console.log(`Seeded org "${org.name}" with ${people.length} users and 3 projects.`);
-  console.log(`Sign in as admin@twinx.dev (or ba@, po@, ux@, fe@, be@, architect@twinx.dev) with password ${DEMO_PASSWORD}`);
+  console.log(`Sign in as admin@twinx.dev, head@twinx.dev (Project Head), pm@twinx.dev (Project Manager), or ba@, po@, ux@, fe@, be@, architect@twinx.dev with password ${DEMO_PASSWORD}`);
 }
 
 main()

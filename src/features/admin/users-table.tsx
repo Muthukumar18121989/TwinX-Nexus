@@ -2,7 +2,7 @@
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { toast } from "sonner";
-import { Copy, Shield, ShieldOff, UserPlus, UserX, UserCheck } from "lucide-react";
+import { Copy, Crown, Shield, ShieldOff, UserPlus, UserX, UserCheck } from "lucide-react";
 import { DataTable } from "@/components/data-table/data-table";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -16,10 +16,10 @@ import { StatusChip, Pill } from "@/components/patterns/status-chip";
 import { STATUS } from "@/lib/status";
 import { timeAgo } from "@/lib/utils";
 import { ROLE_LABEL, ROLES } from "@/server/rbac/modules";
-import { inviteUser, setUserActive, setUserAdmin } from "./actions";
+import { inviteUser, setUserActive, setUserAdmin, setUserProjectHead } from "./actions";
 
 type Row = {
-  id: string; name: string | null; email: string; image: string | null; isAdmin: boolean; status: string;
+  id: string; name: string | null; email: string; image: string | null; isAdmin: boolean; isProjectHead: boolean; status: string;
   projects: string[]; projectCount: number; lastLogin: Date | null; isSelf: boolean;
 };
 
@@ -46,11 +46,12 @@ export function UsersTable({ rows, projects }: { rows: Row[]; projects: { id: st
       { accessorKey: "email", header: "Email", size: 240, meta: { label: "Email" }, cell: ({ getValue }) => <span className="text-fg-muted">{getValue() as string}</span> },
       {
         id: "access",
-        accessorFn: (r) => (r.isAdmin ? "Admin" : "Member"),
+        accessorFn: (r) => (r.isAdmin ? "Admin" : r.isProjectHead ? "Project Head" : "Member"),
         header: "Access",
-        size: 120,
+        size: 130,
         meta: { label: "Access", filter: "select" },
-        cell: ({ getValue }) => (getValue() === "Admin" ? <Pill tone="brand">Admin</Pill> : <span className="text-fg-muted">Member</span>),
+        cell: ({ getValue }) =>
+          getValue() === "Admin" ? <Pill tone="brand">Admin</Pill> : getValue() === "Project Head" ? <Pill tone="info">Project Head</Pill> : <span className="text-fg-muted">Member</span>,
       },
       {
         accessorKey: "status",
@@ -142,6 +143,19 @@ function UserDetail({ user, onDone }: { user: Row; onDone: () => void }) {
           }
         >
           {user.isAdmin ? <ShieldOff /> : <Shield />} {user.isAdmin ? "Remove admin" : "Make admin"}
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const r = await setUserProjectHead(user.id, !user.isProjectHead);
+              r.ok ? toast.success(user.isProjectHead ? "Project Head removed" : "Made Project Head") : toast.error(r.error);
+              onDone();
+            })
+          }
+        >
+          <Crown /> {user.isProjectHead ? "Remove Project Head" : "Make Project Head"}
         </Button>
         <Button
           variant={user.status === "ACTIVE_USER" ? "danger" : "secondary"}

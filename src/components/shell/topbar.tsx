@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import { Search, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -16,6 +16,7 @@ import { Logo } from "./logo";
 export type ShellUser = { id: string; name: string | null; email: string; image: string | null; isAdmin: boolean };
 
 export function Topbar({ user, projects }: { user: ShellUser; projects: SwitcherProject[] }) {
+  const pathname = usePathname();
   const params = useParams<{ projectKey?: string }>();
   const current = projects.find((p) => p.key === params.projectKey?.toUpperCase()) ?? null;
   const [paletteOpen, setPaletteOpen] = React.useState(false);
@@ -38,12 +39,24 @@ export function Topbar({ user, projects }: { user: ShellUser; projects: Switcher
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-surface/80 px-3 backdrop-blur supports-[backdrop-filter]:bg-surface/70">
-      <Link href="/projects" className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-surface-hover" aria-label="TwinX Nexus home">
+      <Link href="/dashboard" className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-surface-hover" aria-label="TwinX Nexus home">
         <Logo />
         <span className="hidden text-[13px] font-semibold tracking-tight sm:inline">TwinX Nexus</span>
       </Link>
       <span className="text-fg-subtle/60" aria-hidden>/</span>
       <ProjectSwitcher projects={projects} current={current} isAdmin={user.isAdmin} />
+      <nav aria-label="Main" className="ml-1 hidden items-center gap-0.5 lg:flex">
+        {[{ href: "/dashboard", label: "Dashboard" }, { href: "/projects", label: "Projects" }].map((l) => (
+          <Link
+            key={l.href}
+            href={l.href}
+            aria-current={pathname === l.href ? "page" : undefined}
+            className="rounded-md px-2 py-1 text-[13px] text-fg-muted hover:bg-surface-hover hover:text-fg aria-[current=page]:bg-surface-hover aria-[current=page]:font-medium aria-[current=page]:text-fg"
+          >
+            {l.label}
+          </Link>
+        ))}
+      </nav>
 
       <button
         onClick={() => setPaletteOpen(true)}

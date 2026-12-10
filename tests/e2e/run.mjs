@@ -23,7 +23,7 @@ async function login(browser, email, opts = {}) {
   await page.goto(`${BASE}/login`);
   await page.fill("#email", email);
   await page.fill("#password", PASSWORD);
-  await Promise.all([page.waitForURL(/\/projects/), page.click('button[type="submit"]')]);
+  await Promise.all([page.waitForURL(/\/dashboard/), page.click('button[type="submit"]')]);
   return { ctx, page };
 }
 const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });
@@ -52,6 +52,7 @@ console.log("Admin");
 const admin = await login(browser, "admin@twinx.dev", { scale: 2 });
 await check("projects dashboard shows all 3 projects as cards", async () => {
   const { page } = admin;
+  await page.goto(`${BASE}/projects`);
   await page.getByRole("heading", { name: "Your projects" }).waitFor();
   for (const n of ["TwinX Platform", "Asset Monitoring", "Field Service App"]) await page.getByRole("heading", { name: n }).waitFor();
   await page.waitForTimeout(400);
@@ -94,17 +95,18 @@ await check("notifications show unread count", async () => {
   await shot(page, "06-notifications");
   await page.keyboard.press("Escape");
 });
-await check("permission matrix renders 6 roles × 9 modules", async () => {
+await check("permission matrix renders 7 roles × 9 modules", async () => {
   const { page } = admin;
   await page.goto(`${BASE}/admin/permissions`);
   const cells = await page.locator("tbody td button").count();
-  assert(cells === 54, `saw ${cells} cells`);
+  assert(cells === 63, `saw ${cells} cells`);
   await shot(page, "07-permission-matrix");
 });
-await check("admin users table lists 9 users", async () => {
+await check("admin users table lists 11 users, with the Project Head marked", async () => {
   const { page } = admin;
   await page.goto(`${BASE}/admin/users`);
-  await page.getByText("9 of 9 rows").waitFor();
+  await page.getByText("11 of 11 rows").waitFor();
+  await page.getByRole("row", { name: /Rajesh Iyer/ }).getByText("Project Head").waitFor();
   await page.getByRole("cell", { name: /Priya Raman/ }).click();
   await page.getByRole("dialog").getByText("TwinX Platform (BA)").waitFor();
   await shot(page, "08-admin-users-drawer");
@@ -169,10 +171,82 @@ await check("the change is in the audit log with before/after", async () => {
   await page.keyboard.press("Escape");
 });
 
+console.log("Role dashboards");
+const title = (page) => page.getByTestId("dashboard-title").innerText();
+const flag = async (page, key) => Number((await page.locator(`[data-flag="${key}"] .text-2xl`).innerText()).trim());
+await check("Project Head lands on the portfolio dashboard with every project", async () => {
+  const { page, ctx } = await login(browser, "head@twinx.dev", { scale: 2 });
+  assert((await title(page)) === "Portfolio dashboard", `title ${await title(page)}`);
+  for (const k of ["TWX", "ASM", "FSA"]) await page.locator(`[data-testid="portfolio"] [data-project="${k}"]`).waitFor();
+  assert((await flag(page, "approvals")) > 0, "no approvals");
+  assert((await flag(page, "blocked")) > 0, "no blocked items");
+  await page.getByTestId("workload").waitFor();
+  await page.waitForTimeout(300);
+  await shot(page, "20-dashboard-head");
+  const res = await page.goto(`${BASE}/admin/users`);
+  assert(res.status() === 404, `Project Head opened admin pages (status ${res.status()})`);
+  const fsa = await page.goto(`${BASE}/p/FSA/requirements`);
+  assert(fsa.status() === 200, `Project Head can't open FSA (status ${fsa.status()})`);
+  await ctx.close();
+});
+await check("Project Head approves a requirement from the dashboard", async () => {
+  const { page, ctx } = await login(browser, "head@twinx.dev");
+  const before = await flag(page, "approvals");
+  await page.getByRole("button", { name: "Approve TWX-REQ-004" }).click();
+  await page.getByText("Approved TWX-REQ-004").waitFor();
+  await page.waitForFunction((n) => Number(document.querySelector('[data-flag="approvals"] .text-2xl')?.textContent) === n - 1, before);
+  await ctx.close();
+});
+await check("Project Manager sees sprint health, workload and team blockers", async () => {
+  const { page, ctx } = await login(browser, "pm@twinx.dev", { scale: 2 });
+  assert((await title(page)) === "Delivery dashboard", `title ${await title(page)}`);
+  await page.getByTestId("sprint-health").getByText("Sprint 4").waitFor();
+  await page.getByTestId("pm-attention").getByText("Alert severity endpoint").waitFor();
+  await page.getByTestId("workload").getByText("Olu Adebayo").waitFor();
+  assert((await page.locator('[data-testid="my-projects"] [data-project="FSA"]').count()) === 0, "PM sees FSA");
+  await page.waitForTimeout(300);
+  await shot(page, "21-dashboard-pm");
+  await ctx.close();
+});
+await check("Product Owner sees approvals and the requirements pipeline", async () => {
+  const { page, ctx } = await login(browser, "po@twinx.dev", { scale: 2 });
+  assert((await title(page)) === "My work", `title ${await title(page)}`);
+  await page.getByTestId("approvals").getByText("Alert rule editor").waitFor();
+  await page.getByTestId("po-pipeline").waitFor();
+  assert((await page.getByTestId("portfolio").count()) === 0, "PO sees the portfolio");
+  await page.waitForTimeout(300);
+  await shot(page, "22-dashboard-po");
+  await ctx.close();
+});
+for (const [email, widget, text, file] of [
+  ["fe@twinx.dev", "fe-builds", "My screens in build", "23-dashboard-fe"],
+  ["be@twinx.dev", "be-apis", "My APIs", "24-dashboard-be"],
+  ["ux@twinx.dev", "ux-designs", "My designs", "25-dashboard-ux"],
+  ["ba@twinx.dev", "ba-requirements", "My requirements", "26-dashboard-ba"],
+  ["architect@twinx.dev", "arch-bugs", "Critical and high bugs", "27-dashboard-architect"],
+]) {
+  await check(`${email.split("@")[0]} gets their own work, flags and role widget`, async () => {
+    const { page, ctx } = await login(browser, email, { scale: 2 });
+    await page.getByTestId(widget).getByText(text).waitFor();
+    await page.getByTestId("action-flags").waitFor();
+    assert((await page.locator('[data-testid="my-work"] [data-item]').count()) > 0, "no assigned work");
+    assert((await page.getByTestId("approvals").count()) === (email.startsWith("architect") ? 1 : 0), "unexpected approvals widget");
+    await page.waitForTimeout(300);
+    await shot(page, file);
+    await ctx.close();
+  });
+}
+await check("UX user doesn't see Backend APIs on their dashboard", async () => {
+  const { page, ctx } = await login(browser, "ux@twinx.dev");
+  assert((await page.locator('[data-item^="TWX-API"]').count()) === 0, "UX sees TWX APIs");
+  await ctx.close();
+});
+
 console.log("Dark mode");
 const dark = await login(browser, "admin@twinx.dev", { dark: true, scale: 2 });
 await check("dark mode renders projects and overview", async () => {
   const { page } = dark;
+  await page.goto(`${BASE}/projects`);
   await page.getByRole("heading", { name: "Your projects" }).waitFor();
   await page.waitForTimeout(400);
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);

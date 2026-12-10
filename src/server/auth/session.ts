@@ -11,11 +11,16 @@ export const getCurrentUser = cache(async () => {
   if (!id) return null;
   const user = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, name: true, email: true, image: true, isAdmin: true, isActive: true, organizationId: true },
+    select: { id: true, name: true, email: true, image: true, isAdmin: true, isProjectHead: true, isActive: true, organizationId: true },
   });
   if (!user?.isActive) return null;
   return user;
 });
+
+/** Admins and Project Heads see every project in the org. */
+export function seesAllProjects(user: { isAdmin: boolean; isProjectHead: boolean }) {
+  return user.isAdmin || user.isProjectHead;
+}
 
 export async function requireUser() {
   const user = await getCurrentUser();

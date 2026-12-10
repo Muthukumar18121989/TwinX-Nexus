@@ -14,7 +14,7 @@ export class AccessError extends Error {
 }
 
 export type ProjectContext = {
-  user: { id: string; name: string | null; email: string; isAdmin: boolean; organizationId: string };
+  user: { id: string; name: string | null; email: string; isAdmin: boolean; isProjectHead: boolean; organizationId: string };
   project: { id: string; key: string; name: string; organizationId: string; archivedAt: Date | null };
   role: Role | null;
   access: AccessMap;
@@ -35,7 +35,8 @@ export const getProjectContext = cache(async (projectKey: string): Promise<Proje
     select: { id: true, key: true, name: true, organizationId: true, archivedAt: true },
   });
   if (!project) return null;
-  if (user.isAdmin) return { user, project, role: null, access: FULL_ACCESS };
+  // Admins and Project Heads approve across every project, bypassing the matrix.
+  if (user.isAdmin || user.isProjectHead) return { user, project, role: null, access: FULL_ACCESS };
   const member = await prisma.projectMember.findUnique({
     where: { projectId_userId: { projectId: project.id, userId: user.id } },
   });

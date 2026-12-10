@@ -1,4 +1,4 @@
-import { requireUser } from "@/server/auth/session";
+import { requireUser, seesAllProjects } from "@/server/auth/session";
 import { prisma } from "@/server/db";
 import { getProjectSummaries } from "@/features/projects/queries";
 import { ProjectsDashboard } from "@/features/projects/projects-dashboard";
@@ -8,7 +8,7 @@ export const metadata = { title: "Projects" };
 export default async function ProjectsPage() {
   const user = await requireUser();
   const projects = await prisma.project.findMany({
-    where: { organizationId: user.organizationId, archivedAt: null, ...(user.isAdmin ? {} : { members: { some: { userId: user.id } } }) },
+    where: { organizationId: user.organizationId, archivedAt: null, ...(seesAllProjects(user) ? {} : { members: { some: { userId: user.id } } }) },
     include: { members: { include: { user: { select: { id: true, name: true, email: true, image: true } } } } },
     orderBy: { updatedAt: "desc" },
   });

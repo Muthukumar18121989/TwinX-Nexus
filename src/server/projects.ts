@@ -7,11 +7,13 @@ import { visibleNav } from "@/lib/nav";
 export type SwitcherProject = { id: string; key: string; name: string; color: string | null; role: string | null; nav: string[]; archived: boolean };
 
 /** Projects the user can open, with the sidebar slugs they may see in each. */
-export const getAccessibleProjects = cache(async (user: { id: string; isAdmin: boolean; organizationId: string }) => {
+export const getAccessibleProjects = cache(async (user: { id: string; isAdmin: boolean; isProjectHead: boolean; organizationId: string }) => {
   const projects = await prisma.project.findMany({
     where: user.isAdmin
       ? { organizationId: user.organizationId }
-      : { organizationId: user.organizationId, archivedAt: null, members: { some: { userId: user.id } } },
+      : user.isProjectHead
+        ? { organizationId: user.organizationId, archivedAt: null }
+        : { organizationId: user.organizationId, archivedAt: null, members: { some: { userId: user.id } } },
     include: { members: { where: { userId: user.id } } },
     orderBy: [{ archivedAt: { sort: "asc", nulls: "first" } }, { name: "asc" }],
   });
@@ -19,7 +21,7 @@ export const getAccessibleProjects = cache(async (user: { id: string; isAdmin: b
   return projects.map<SwitcherProject>((p) => {
     const role = p.members[0]?.role ?? null;
     let access: AccessMap = FULL_ACCESS;
-    if (!user.isAdmin) {
+    if (!user.isAdmin && !user.isProjectHead) {
       const matrix = buildMatrix(perms.filter((r) => r.projectId === null || r.projectId === p.id));
       access = role ? matrix[role] : ({} as AccessMap);
     }

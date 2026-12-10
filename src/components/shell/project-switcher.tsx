@@ -2,7 +2,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Command } from "cmdk";
-import { Check, ChevronsUpDown, LayoutGrid, Plus, Search } from "lucide-react";
+import { Check, ChevronsUpDown, LayoutDashboard, LayoutGrid, Plus, Search } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { SwitcherProject } from "@/server/projects";
 import { ProjectMark } from "./logo";
@@ -51,6 +51,9 @@ export function ProjectSwitcher({ projects, current, isAdmin }: { projects: Swit
             </Command.Group>
           </Command.List>
           <div className="border-t border-border p-1">
+            <button onClick={() => go("/dashboard")} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-fg-muted hover:bg-surface-hover hover:text-fg">
+              <LayoutDashboard className="size-4" /> My dashboard
+            </button>
             <button onClick={() => go("/projects")} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-fg-muted hover:bg-surface-hover hover:text-fg">
               <LayoutGrid className="size-4" /> All projects
             </button>

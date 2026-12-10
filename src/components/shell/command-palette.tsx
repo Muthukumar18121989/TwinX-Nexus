@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { Command } from "cmdk";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowRight, LayoutGrid, Moon, Search, Shield, Sun, Users, KeyRound, ScrollText, FileSearch } from "lucide-react";
+import { ArrowRight, LayoutDashboard, LayoutGrid, Moon, Search, Shield, Sun, Users, KeyRound, ScrollText, FileSearch } from "lucide-react";
 import type { SwitcherProject } from "@/server/projects";
 import { PROJECT_NAV } from "@/lib/nav";
 import { ProjectMark } from "./logo";
@@ -107,6 +107,9 @@ export function CommandPalette({
                     <ArrowRight className="opacity-0 [[data-selected=true]_&]:opacity-100" />
                   </Command.Item>
                 ))}
+                <Command.Item value="My dashboard home action flags approvals" onSelect={() => run(() => router.push("/dashboard"))} className={itemCls}>
+                  <LayoutDashboard /> My dashboard
+                </Command.Item>
                 <Command.Item value="All projects dashboard" onSelect={() => run(() => router.push("/projects"))} className={itemCls}>
                   <LayoutGrid /> All projects
                 </Command.Item>
