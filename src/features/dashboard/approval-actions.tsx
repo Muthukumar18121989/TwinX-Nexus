@@ -3,7 +3,8 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Check, Undo2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { decideApproval } from "./actions";
 
 export function ApprovalActions({ projectKey, kind, id, label }: { projectKey: string; kind: "requirement" | "design" | "release"; id: string; label: string }) {
@@ -17,16 +18,36 @@ export function ApprovalActions({ projectKey, kind, id, label }: { projectKey: s
         router.refresh();
       } else toast.error(r.error);
     });
+  const verb = kind === "release" ? "Sign off" : "Approve";
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
-      {kind !== "release" && (
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => run("changes")} aria-label={`Request changes on ${label}`}>
-          <Undo2 /> Changes
-        </Button>
+    <div className="flex shrink-0 items-center gap-1">
+      {kind !== "release" ? (
+        <Tooltip content="Request changes">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => run("changes")}
+            aria-label={`Request changes on ${label}`}
+            className="inline-flex size-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+          >
+            <Undo2 className="size-4" />
+          </button>
+        </Tooltip>
+      ) : (
+        <span className="size-8" aria-hidden />
       )}
-      <Button size="sm" variant="secondary" disabled={pending} onClick={() => run("approve")} aria-label={`${kind === "release" ? "Sign off" : "Approve"} ${label}`}>
-        <Check /> {kind === "release" ? "Sign off" : "Approve"}
-      </Button>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => run("approve")}
+        aria-label={`${verb} ${label}`}
+        className={cn(
+          "inline-flex h-8 w-[92px] items-center justify-center gap-1.5 rounded-lg bg-brand-soft text-[12.5px] font-medium text-brand-soft-fg transition-colors",
+          "hover:bg-brand hover:text-brand-fg disabled:opacity-50",
+        )}
+      >
+        <Check className="size-3.5" /> {verb}
+      </button>
     </div>
   );
 }

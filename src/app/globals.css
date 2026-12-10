@@ -156,3 +156,9 @@
     transform: translateX(100%);
   }
 }
+
+/* Thin scrollbars for capped dashboard lists. */
+.scroll-fade {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}

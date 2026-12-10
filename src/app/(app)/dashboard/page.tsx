@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { loadDashboard, type Dashboard, type Person } from "@/features/dashboard/queries";
 import {
-  ActivityCard, ApprovalsCard, BreakdownCard, FlagRow, ItemListCard, MyProjectsCard, PortfolioCard, ReleasesCard, SprintHealthCard,
+  ActivityCard, BreakdownCard, FlagRow, ItemListPanel, MyProjectsCard, PortfolioCard, ReleasesCard, SprintHealthCard,
   WorkloadCard, rank, type Flag,
 } from "@/features/dashboard/widgets";
+import { ApprovalsPanel, GroupedItemsPanel } from "@/features/dashboard/panels";
 
 export const metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const user = await requireUser();
   const d = await loadDashboard(user);
-  const people = new Map<string, Person>(d.people.map((p) => [p.id, p]));
+  const people: Record<string, Person> = Object.fromEntries(d.people.map((p) => [p.id, p]));
   const first = (user.name ?? user.email).split(" ")[0];
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -53,7 +54,7 @@ export default async function DashboardPage() {
   );
 }
 
-function HeadDashboard({ d, people }: { d: Dashboard; people: Map<string, Person> }) {
+function HeadDashboard({ d, people }: { d: Dashboard; people: Record<string, Person> }) {
   const blocked = rank(d.items.filter((i) => i.blocked || i.overdue));
   const flags: Flag[] = [
     { key: "projects", label: "Active projects", value: d.projects.length, hint: `${d.projects.filter((p) => p.sprint).length} with a sprint running`, icon: <FolderKanban />, tone: "brand", href: "/projects" },
@@ -66,10 +67,8 @@ function HeadDashboard({ d, people }: { d: Dashboard; people: Map<string, Person
       <FlagRow flags={flags} />
       <PortfolioCard projects={d.projects} />
       <div className="grid gap-5 xl:grid-cols-2">
-        <div id="approvals"><ApprovalsCard approvals={d.approvals} people={people} /></div>
-        <div id="attention">
-          <ItemListCard title="Blocked and overdue" subtitle="Everything stuck or late, with its owner." items={blocked} people={people} empty="Nothing is blocked or overdue." testId="attention" />
-        </div>
+        <ApprovalsPanel approvals={d.approvals} people={people} />
+        <GroupedItemsPanel id="attention" title="Blocked and overdue" subtitle="Everything stuck or late, grouped by project." items={blocked} people={people} empty="Nothing is blocked or overdue." testId="attention" />
       </div>
       <div className="grid gap-5 xl:grid-cols-2">
         <WorkloadCard rows={d.workload} title="Who is involved" />
@@ -83,7 +82,7 @@ function HeadDashboard({ d, people }: { d: Dashboard; people: Map<string, Person
   );
 }
 
-function MemberDashboard({ d, people }: { d: Dashboard; people: Map<string, Person> }) {
+function MemberDashboard({ d, people }: { d: Dashboard; people: Record<string, Person> }) {
   const mine = d.myItems;
   const waiting = mine.filter((i) => i.actionable && !i.blocked);
   const flags: Flag[] = [
@@ -99,21 +98,21 @@ function MemberDashboard({ d, people }: { d: Dashboard; people: Map<string, Pers
   const archIds = projectsWith("ARCHITECT");
   const seriousBugs = d.items.filter((i) => i.kind === "defect" && archIds.has(i.projectId) && (i.severity === "CRITICAL" || i.severity === "HIGH"));
   const poIds = projectsWith("PO");
+  // Empty "My work" drops below the role panels (e.g. a PM with nothing assigned leads with sprint health).
+  const myWork = <ItemListPanel id="my-work" title="My work" subtitle="Assigned to you. Blocked and overdue items come first." items={rank(mine)} empty="Nothing is assigned to you right now." max={10} testId="my-work" />;
 
   return (
     <div className="space-y-5">
       <FlagRow flags={flags} />
       <div className="grid gap-5 lg:grid-cols-[1fr_380px]">
         <div className="min-w-0 space-y-5">
-          <div id="my-work">
-            <ItemListCard title="My work" subtitle="Assigned to you. Blocked and overdue items come first." items={rank(mine)} empty="Nothing is assigned to you right now." max={10} testId="my-work" />
-          </div>
-          {d.approvals.length > 0 && <div id="approvals"><ApprovalsCard approvals={d.approvals} people={people} /></div>}
+          {mine.length > 0 && myWork}
+          {d.approvals.length > 0 && <ApprovalsPanel approvals={d.approvals} people={people} />}
 
           {has("PM") && (
             <>
               <SprintHealthCard sprints={d.sprintHealth.filter((s) => d.projects.some((p) => p.key === s.projectKey && pmIds.has(p.id)))} />
-              <ItemListCard title="Blocked and overdue in your projects" subtitle="Anyone's work that is stuck or late." items={pmAttention} people={people} empty="Nothing is blocked or overdue." testId="pm-attention" />
+              <GroupedItemsPanel title="Blocked and overdue in your projects" subtitle="Anyone's work that is stuck or late, grouped by project." items={pmAttention} people={people} empty="Nothing is blocked or overdue." testId="pm-attention" />
               <WorkloadCard rows={d.workload} />
             </>
           )}
@@ -133,9 +132,10 @@ function MemberDashboard({ d, people }: { d: Dashboard; people: Map<string, Pers
             <BreakdownCard title="My APIs" subtitle="Endpoints you own that aren't done." items={mine.filter((i) => i.kind === "api")} statuses={["NOT_STARTED", "IN_PROGRESS", "CODE_REVIEW", "QA"]} testId="be-apis" />
           )}
           {has("ARCHITECT") && (
-            <ItemListCard title="Critical and high bugs" subtitle="Serious open defects in your projects." items={seriousBugs} people={people} empty="No critical or high bugs open." testId="arch-bugs" />
+            <ItemListPanel title="Critical and high bugs" subtitle="Serious open defects in your projects." items={seriousBugs} people={people} empty="No critical or high bugs open." testId="arch-bugs" />
           )}
           {(has("PM") || has("ARCHITECT") || has("PO")) && <ReleasesCard releases={d.releases.filter((r) => d.projects.some((p) => p.key === r.projectKey && p.myRole && ["PM", "ARCHITECT", "PO"].includes(p.myRole)))} />}
+          {mine.length === 0 && myWork}
         </div>
         <div className="min-w-0 space-y-5">
           <MyProjectsCard projects={d.projects} />
