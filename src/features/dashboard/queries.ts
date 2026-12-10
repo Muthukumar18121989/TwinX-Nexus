@@ -130,10 +130,15 @@ export async function loadDashboard(user: DashUser) {
       ...base(d.projectId, "testing"), id: d.id, kind: "defect", module: "TESTING", code: d.code, title: d.title, status: d.status,
       ownerId: d.assigneeId, due: null, blocked: false, blockedReason: null, overdue: false, actionable: true, inReview: false, severity: d.severity,
     });
-  const upcoming = releases.filter((r) => !r.deployments.some((d) => d.environment === "PROD" && d.status === "SUCCESS"));
+  // A release is still upcoming until it reaches PROD, or until a later release of the same project has
+  // started deploying (it was superseded, e.g. v0.9.0 replaced by v0.9.1).
+  const upcoming = releases.filter((r) => {
+    if (r.deployments.some((d) => d.environment === "PROD" && d.status === "SUCCESS")) return false;
+    return !releases.some((o) => o.projectId === r.projectId && o.id !== r.id && (o.plannedAt?.getTime() ?? 0) > (r.plannedAt?.getTime() ?? 0) && o.deployments.length > 0);
+  });
   for (const r of upcoming)
     items.push({
-      ...base(r.projectId, "deployments"), id: r.id, kind: "release", module: "DEPLOYMENTS", code: r.version, title: r.notes ?? `Release ${r.version}`,
+      ...base(r.projectId, "deployments"), id: r.id, kind: "release", module: "DEPLOYMENTS", code: r.version, title: r.notes && r.notes !== `Release ${r.version}` ? r.notes : `Release ${r.version}`,
       status: "PLANNED", ownerId: null, due: r.plannedAt, blocked: false, blockedReason: null, overdue: late(r.plannedAt),
       actionable: false, inReview: false, signOffs: (r.signOffs ?? {}) as Record<string, unknown>,
     });
@@ -147,7 +152,9 @@ export async function loadDashboard(user: DashUser) {
     if (it.kind === "release") {
       const key = isHead && !role ? "HEAD" : role!;
       const soon = !it.due || it.due.getTime() - now.getTime() < 21 * day;
-      if (soon && !it.signOffs?.[key]) approvals.push({ ...it, approveAs: key });
+      // Heads only see releases still missing a required sign-off; they can sign as an override.
+      const pending = key === "HEAD" ? !it.signOffs?.HEAD && RELEASE_APPROVERS.some((k) => !it.signOffs?.[k]) : !it.signOffs?.[key];
+      if (soon && pending) approvals.push({ ...it, approveAs: key });
     }
   }
 

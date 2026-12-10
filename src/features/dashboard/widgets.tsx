@@ -1,26 +1,15 @@
 import Link from "next/link";
-import { AlertTriangle, Ban, Bug, CalendarClock, Clock, FileText, Monitor, PenTool, Rocket, Server, KanbanSquare, type LucideIcon } from "lucide-react";
+import { CalendarClock, Check, Clock } from "lucide-react";
 import type { Role } from "@prisma/client";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarStack } from "@/components/ui/avatar";
-import { StatusChip, Pill } from "@/components/patterns/status-chip";
+import { Pill } from "@/components/patterns/status-chip";
 import { ProgressBar } from "@/components/patterns/progress";
 import { ProjectMark } from "@/components/shell/logo";
-import { STATUS } from "@/lib/status";
+import { STATUS, TONE_CLASS } from "@/lib/status";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 import { ROLE_LABEL, ROLE_SHORT } from "@/server/rbac/modules";
-import { ApprovalActions } from "./approval-actions";
-import { PHASES, type ApprovalItem, type Dashboard, type DashProject, type ItemKind, type Person, type SprintHealth, type WorkItem, type Workload } from "./queries";
-
-const KIND: Record<ItemKind, { label: string; icon: LucideIcon }> = {
-  task: { label: "Task", icon: KanbanSquare },
-  design: { label: "Design", icon: PenTool },
-  build: { label: "Build", icon: Monitor },
-  requirement: { label: "Requirement", icon: FileText },
-  api: { label: "API", icon: Server },
-  defect: { label: "Bug", icon: Bug },
-  release: { label: "Release", icon: Rocket },
-};
+import { EmptyLine, ItemRow, Panel, Ring } from "./ui";
+import { PHASES, type Dashboard, type DashProject, type Person, type SprintHealth, type WorkItem, type Workload } from "./queries";
 
 /** Sort: blocked, overdue, then actionable, then the rest. */
 export function rank(items: WorkItem[]) {
@@ -33,11 +22,11 @@ export function rank(items: WorkItem[]) {
 export type Flag = { key: string; label: string; value: number; hint: string; icon: React.ReactNode; tone: "brand" | "danger" | "warning" | "info" | "neutral"; href?: string };
 
 const FLAG_TONE: Record<Flag["tone"], string> = {
-  brand: "text-brand",
-  danger: "text-danger",
-  warning: "text-warning",
-  info: "text-info",
-  neutral: "text-fg-muted",
+  brand: "bg-brand-soft text-brand-soft-fg",
+  danger: "bg-danger-soft text-danger",
+  warning: "bg-warning-soft text-warning",
+  info: "bg-info-soft text-info",
+  neutral: "bg-neutral-soft text-fg-muted",
 };
 
 export function FlagRow({ flags }: { flags: Flag[] }) {
@@ -45,13 +34,15 @@ export function FlagRow({ flags }: { flags: Flag[] }) {
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="action-flags">
       {flags.map((f) => {
         const body = (
-          <div className={cn("h-full rounded-lg border border-border bg-surface p-4 shadow-sm transition-colors", f.href && "hover:border-border-strong")}>
-            <div className="flex items-center justify-between text-[12px] font-medium text-fg-muted">
-              {f.label}
-              <span className={cn("[&_svg]:size-4", f.value ? FLAG_TONE[f.tone] : "text-fg-subtle")}>{f.icon}</span>
+          <div className={cn("flex h-full items-center gap-4 rounded-xl border border-border bg-surface p-4 shadow-sm transition-all", f.href && "hover:-translate-y-px hover:border-border-strong hover:shadow-md")}>
+            <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl [&_svg]:size-[18px]", f.value ? FLAG_TONE[f.tone] : FLAG_TONE.neutral)}>{f.icon}</span>
+            <div className="min-w-0">
+              <div className="text-[12px] font-medium text-fg-muted">{f.label}</div>
+              <div className="flex items-baseline gap-2">
+                <span className={cn("text-2xl font-semibold tracking-tight tabular-nums", f.value > 0 && f.tone === "danger" && "text-danger")}>{f.value}</span>
+                <span className="truncate text-[12px] text-fg-subtle">{f.hint}</span>
+              </div>
             </div>
-            <div className={cn("mt-2 text-2xl font-semibold tracking-tight tabular-nums", f.value && f.tone === "danger" && "text-danger")}>{f.value}</div>
-            <div className="mt-1 text-[12px] text-fg-muted">{f.hint}</div>
           </div>
         );
         return f.href ? <a key={f.key} href={f.href} data-flag={f.key}>{body}</a> : <div key={f.key} data-flag={f.key}>{body}</div>;
@@ -68,11 +59,7 @@ export function PhaseStepper({ phase, compact }: { phase: string; compact?: bool
     <div className="min-w-0" aria-label={`Stage: ${STATUS[phase]?.label ?? phase} (${at + 1} of ${PHASES.length})`} role="img">
       <div className="flex items-center gap-1">
         {PHASES.map((p, i) => (
-          <span
-            key={p}
-            title={STATUS[p]?.label}
-            className={cn("h-1.5 flex-1 rounded-full", i < at ? "bg-brand/60" : i === at ? "bg-brand" : "bg-neutral-soft")}
-          />
+          <span key={p} title={STATUS[p]?.label} className={cn("h-1.5 flex-1 rounded-full", i < at ? "bg-brand/50" : i === at ? "bg-brand" : "bg-neutral-soft")} />
         ))}
       </div>
       {!compact && (
@@ -85,100 +72,23 @@ export function PhaseStepper({ phase, compact }: { phase: string; compact?: bool
   );
 }
 
-// ───────────── Item lists ─────────────
+// ───────────── Lists ─────────────
 
-function ItemFlags({ item }: { item: WorkItem }) {
-  return (
-    <>
-      {item.blocked && <Pill tone="danger"><Ban className="mr-1 size-3" />Blocked</Pill>}
-      {item.overdue && <Pill tone="warning"><Clock className="mr-1 size-3" />Overdue</Pill>}
-      {item.severity && (item.severity === "CRITICAL" || item.severity === "HIGH") && <Pill tone="danger">{item.severity === "CRITICAL" ? "Critical" : "High"}</Pill>}
-    </>
-  );
-}
-
-export function ItemRow({ item, owner, right }: { item: WorkItem; owner?: Person | null; right?: React.ReactNode }) {
-  const K = KIND[item.kind];
-  return (
-    <li className="flex items-center gap-3 py-2.5" data-item={item.code}>
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-bg-subtle text-fg-muted"><K.icon className="size-3.5" aria-label={K.label} /></span>
-      <div className="min-w-0 flex-1">
-        <Link href={item.href} className="block truncate text-[13px] font-medium hover:underline">{item.title}</Link>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-fg-muted">
-          <span className="font-mono text-[11px]">{item.code}</span>
-          <span>·</span>
-          <span>{item.projectName}</span>
-          {item.due && <><span>·</span><span className={cn(item.overdue && "text-warning")}>due {formatDate(item.due)}</span></>}
-          {item.blockedReason && <><span>·</span><span className="truncate text-danger">{item.blockedReason}</span></>}
-        </div>
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-        <ItemFlags item={item} />
-        {item.percent !== undefined && item.percent > 0 && <span className="w-16"><ProgressBar value={item.percent} label={`${item.title} build progress`} /></span>}
-        <StatusChip status={item.status} />
-        {owner && <Avatar name={owner.name} email={owner.email} image={owner.image} size={22} />}
-        {right}
-      </div>
-    </li>
-  );
-}
-
-export function ItemListCard({
-  title, subtitle, items, people, empty, max = 8, testId,
-}: { title: string; subtitle?: string; items: WorkItem[]; people?: Map<string, Person>; empty: string; max?: number; testId?: string }) {
+export function ItemListPanel({
+  title, subtitle, items, people, empty, max = 8, testId, id,
+}: { title: string; subtitle?: string; items: WorkItem[]; people?: Record<string, Person>; empty: string; max?: number; testId?: string; id?: string }) {
   const shown = items.slice(0, max);
   return (
-    <Card data-testid={testId}>
-      <CardHeader>
-        <div>
-          <CardTitle>{title} <span className="ml-1 font-normal text-fg-subtle tabular-nums">{items.length}</span></CardTitle>
-          {subtitle && <p className="mt-0.5 text-[13px] text-fg-muted">{subtitle}</p>}
-        </div>
-      </CardHeader>
-      <CardContent>
-        {shown.length ? (
-          <ul className="divide-y divide-border">
-            {shown.map((i) => <ItemRow key={i.kind + i.id} item={i} owner={people && i.ownerId ? people.get(i.ownerId) : undefined} />)}
-          </ul>
-        ) : (
-          <p className="rounded-md bg-bg-subtle px-4 py-6 text-center text-[13px] text-fg-muted">{empty}</p>
-        )}
-        {items.length > max && <p className="mt-2 text-[12px] text-fg-subtle">+{items.length - max} more</p>}
-      </CardContent>
-    </Card>
-  );
-}
-
-export function ApprovalsCard({ approvals, people }: { approvals: ApprovalItem[]; people: Map<string, Person> }) {
-  return (
-    <Card data-testid="approvals">
-      <CardHeader>
-        <div>
-          <CardTitle>Pending approvals <span className="ml-1 font-normal text-fg-subtle tabular-nums">{approvals.length}</span></CardTitle>
-          <p className="mt-0.5 text-[13px] text-fg-muted">Requirements and designs in review, and releases that need your sign-off.</p>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {approvals.length ? (
-          <ul className="divide-y divide-border">
-            {approvals.slice(0, 10).map((a) => (
-              <ItemRow
-                key={a.kind + a.id}
-                item={a}
-                owner={a.ownerId ? people.get(a.ownerId) : undefined}
-                right={
-                  (a.kind === "requirement" || a.kind === "design" || a.kind === "release") && (
-                    <ApprovalActions projectKey={a.projectKey} kind={a.kind} id={a.id.split(":")[0]} label={a.code} />
-                  )
-                }
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="rounded-md bg-bg-subtle px-4 py-6 text-center text-[13px] text-fg-muted">Nothing is waiting for your approval.</p>
-        )}
-      </CardContent>
-    </Card>
+    <Panel title={title} count={items.length} subtitle={subtitle} testId={testId} id={id}>
+      {shown.length ? (
+        <>
+          <ul>{shown.map((i) => <ItemRow key={i.kind + i.id} item={i} owner={people ? (i.ownerId ? people[i.ownerId] ?? null : null) : undefined} />)}</ul>
+          {items.length > max && <p className="mt-1 text-[12px] text-fg-subtle">+{items.length - max} more</p>}
+        </>
+      ) : (
+        <EmptyLine>{empty}</EmptyLine>
+      )}
+    </Panel>
   );
 }
 
@@ -198,237 +108,271 @@ function TeamByRole({ team }: { team: DashProject["team"] }) {
 }
 
 function CountChips({ c }: { c: DashProject["counts"] }) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {c.approvals > 0 && <Pill tone="brand">{c.approvals} to approve</Pill>}
-      {c.blocked > 0 && <Pill tone="danger">{c.blocked} blocked</Pill>}
-      {c.overdue > 0 && <Pill tone="warning">{c.overdue} overdue</Pill>}
-      {c.openBugs > 0 && <Pill>{c.openBugs} bugs</Pill>}
-      {!c.approvals && !c.blocked && !c.overdue && !c.openBugs && <span className="text-[12px] text-fg-subtle">All clear</span>}
-    </div>
-  );
+  const parts = [
+    c.approvals > 0 && <span key="a" className="text-brand-soft-fg">{c.approvals} to approve</span>,
+    c.blocked > 0 && <span key="b" className="text-danger">{c.blocked} blocked</span>,
+    c.overdue > 0 && <span key="o" className="text-warning">{c.overdue} overdue</span>,
+    c.openBugs > 0 && <span key="g" className="text-fg-muted">{c.openBugs} bugs</span>,
+  ].filter(Boolean);
+  if (!parts.length) return <span className="inline-flex items-center gap-1 text-[12px] text-success"><Check className="size-3.5" />All clear</span>;
+  return <div className="flex flex-col gap-0.5 text-[12px] font-medium">{parts}</div>;
 }
 
 export function PortfolioCard({ projects }: { projects: DashProject[] }) {
   return (
-    <Card data-testid="portfolio">
-      <CardHeader>
-        <div>
-          <CardTitle>All projects</CardTitle>
-          <p className="mt-0.5 text-[13px] text-fg-muted">Development stage, progress, who is involved and what needs attention.</p>
-        </div>
-      </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left text-[13px]">
-          <thead className="text-[12px] text-fg-muted">
-            <tr className="border-b border-border">
-              <th className="py-2 pr-4 font-medium">Project</th>
-              <th className="w-[210px] py-2 pr-4 font-medium">Stage</th>
-              <th className="w-[140px] py-2 pr-4 font-medium">Progress</th>
-              <th className="py-2 pr-4 font-medium">Team</th>
-              <th className="py-2 pr-4 font-medium">Sprint</th>
-              <th className="py-2 font-medium">Flags</th>
+    <Panel title="All projects" count={projects.length} subtitle="Development stage, progress, who is involved and what needs attention." testId="portfolio" bodyClassName="overflow-x-auto px-0 py-0">
+      <table className="w-full min-w-[900px] text-left text-[13px]">
+        <thead className="text-[11.5px] uppercase tracking-wide text-fg-subtle">
+          <tr className="border-b border-border">
+            <th className="py-2.5 pl-5 pr-4 font-medium">Project</th>
+            <th className="w-[210px] py-2.5 pr-6 font-medium">Stage</th>
+            <th className="w-[150px] py-2.5 pr-6 font-medium">Progress</th>
+            <th className="py-2.5 pr-4 font-medium">Team</th>
+            <th className="py-2.5 pr-4 font-medium">Sprint</th>
+            <th className="py-2.5 pr-5 font-medium">Needs attention</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {projects.map((p) => (
+            <tr key={p.id} data-project={p.key} className="align-middle transition-colors hover:bg-surface-hover">
+              <td className="py-3.5 pl-5 pr-4">
+                <Link href={`/p/${p.key}/overview`} className="flex items-center gap-2.5 font-medium hover:underline">
+                  <ProjectMark name={p.name} color={p.color} /> {p.name}
+                </Link>
+              </td>
+              <td className="py-3.5 pr-6"><PhaseStepper phase={p.phase} /></td>
+              <td className="py-3.5 pr-6"><ProgressBar value={p.progress} label={`${p.name} progress`} /></td>
+              <td className="py-3.5 pr-4"><TeamByRole team={p.team} /></td>
+              <td className="py-3.5 pr-4 text-[12.5px]">
+                {p.sprint ? <div><div className="font-medium">{p.sprint.name}</div><div className="text-fg-subtle">{p.sprint.daysLeft}d left</div></div> : <span className="text-fg-subtle">None active</span>}
+              </td>
+              <td className="py-3.5 pr-5"><CountChips c={p.counts} /></td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {projects.map((p) => (
-              <tr key={p.id} data-project={p.key} className="align-middle">
-                <td className="py-3 pr-4">
-                  <Link href={`/p/${p.key}/overview`} className="flex items-center gap-2.5 font-medium hover:underline">
-                    <ProjectMark name={p.name} color={p.color} /> {p.name}
-                  </Link>
-                </td>
-                <td className="py-3 pr-4"><PhaseStepper phase={p.phase} /></td>
-                <td className="py-3 pr-4"><ProgressBar value={p.progress} label={`${p.name} progress`} /></td>
-                <td className="py-3 pr-4"><TeamByRole team={p.team} /></td>
-                <td className="py-3 pr-4 text-fg-muted">
-                  {p.sprint ? <span>{p.sprint.name} · {p.sprint.daysLeft}d left</span> : <span className="text-fg-subtle">None active</span>}
-                </td>
-                <td className="py-3"><CountChips c={p.counts} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
+          ))}
+        </tbody>
+      </table>
+    </Panel>
   );
 }
 
 export function MyProjectsCard({ projects }: { projects: DashProject[] }) {
   return (
-    <Card data-testid="my-projects">
-      <CardHeader>
-        <CardTitle>My projects <span className="ml-1 font-normal text-fg-subtle tabular-nums">{projects.length}</span></CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {projects.map((p) => (
-          <Link key={p.id} href={`/p/${p.key}/overview`} data-project={p.key} className="block rounded-md border border-border p-3 transition-colors hover:border-border-strong hover:bg-surface-hover">
-            <div className="flex items-center gap-2.5">
-              <ProjectMark name={p.name} color={p.color} />
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{p.name}</span>
-              {p.myRole && <Pill tone="brand">{ROLE_LABEL[p.myRole]}</Pill>}
-            </div>
-            <div className="mt-3"><PhaseStepper phase={p.phase} /></div>
-            <div className="mt-3 flex items-center justify-between gap-2">
-              <AvatarStack people={p.team.flatMap((t) => t.people)} size={20} max={5} />
-              <CountChips c={p.counts} />
-            </div>
-          </Link>
-        ))}
-      </CardContent>
-    </Card>
+    <Panel title="My projects" count={projects.length} testId="my-projects" bodyClassName="space-y-3 py-4">
+      {projects.map((p) => (
+        <Link key={p.id} href={`/p/${p.key}/overview`} data-project={p.key} className="block rounded-lg border border-border p-3.5 transition-all hover:border-border-strong hover:shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <ProjectMark name={p.name} color={p.color} />
+            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{p.name}</span>
+            {p.myRole && <Pill tone="brand">{ROLE_LABEL[p.myRole]}</Pill>}
+          </div>
+          <div className="mt-3"><PhaseStepper phase={p.phase} /></div>
+          <div className="mt-3 flex items-end justify-between gap-2">
+            <AvatarStack people={p.team.flatMap((t) => t.people)} size={20} max={5} />
+            <CountChips c={p.counts} />
+          </div>
+        </Link>
+      ))}
+    </Panel>
   );
 }
 
 // ───────────── Breakdown ─────────────
 
+const BAR_TONE = { neutral: "bg-fg-subtle/40", brand: "bg-brand", info: "bg-info", success: "bg-success", warning: "bg-warning", danger: "bg-danger" } as const;
+
 export function BreakdownCard({ title, subtitle, items, statuses, testId }: { title: string; subtitle?: string; items: WorkItem[]; statuses: string[]; testId?: string }) {
-  const total = items.length || 1;
+  const counts = statuses.map((s) => ({ s, n: items.filter((i) => i.status === s).length }));
+  const total = items.length;
   return (
-    <Card data-testid={testId}>
-      <CardHeader>
-        <div>
-          <CardTitle>{title}</CardTitle>
-          {subtitle && <p className="mt-0.5 text-[13px] text-fg-muted">{subtitle}</p>}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-2.5">
-        {statuses.map((s) => {
-          const n = items.filter((i) => i.status === s).length;
-          return (
-            <div key={s} className="flex items-center gap-3">
-              <span className="w-[150px] shrink-0"><StatusChip status={s} /></span>
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-soft"><div className="h-full rounded-full bg-brand" style={{ width: `${(n / total) * 100}%` }} /></div>
-              <span className="w-6 text-right text-[13px] tabular-nums">{n}</span>
-            </div>
-          );
-        })}
-      </CardContent>
-    </Card>
+    <Panel title={title} count={total} subtitle={subtitle} testId={testId} bodyClassName="py-4">
+      {total === 0 ? (
+        <EmptyLine>Nothing open.</EmptyLine>
+      ) : (
+        <>
+          <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={counts.map((c) => `${STATUS[c.s]?.label ?? c.s}: ${c.n}`).join(", ")}>
+            {counts.filter((c) => c.n).map((c) => <span key={c.s} className={BAR_TONE[STATUS[c.s]?.tone ?? "neutral"]} style={{ flexGrow: c.n }} />)}
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {counts.map((c) => (
+              <div key={c.s} className="rounded-lg border border-border px-3 py-2.5">
+                <div className="flex items-center gap-1.5 text-[11.5px] text-fg-muted">
+                  <span className={cn("size-2 rounded-full", BAR_TONE[STATUS[c.s]?.tone ?? "neutral"])} />
+                  {STATUS[c.s]?.label ?? c.s}
+                </div>
+                <div className="mt-1 text-xl font-semibold tabular-nums">{c.n}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </Panel>
   );
 }
 
 // ───────────── Delivery ─────────────
 
+function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "danger" | "warning" }) {
+  return (
+    <div>
+      <div className="text-[11px] text-fg-subtle">{label}</div>
+      <div className={cn("text-[14px] font-semibold tabular-nums", tone === "danger" && "text-danger", tone === "warning" && "text-warning")}>{value}</div>
+    </div>
+  );
+}
+
 export function SprintHealthCard({ sprints }: { sprints: SprintHealth[] }) {
   return (
-    <Card data-testid="sprint-health">
-      <CardHeader>
-        <div>
-          <CardTitle>Sprint health</CardTitle>
-          <p className="mt-0.5 text-[13px] text-fg-muted">Points done against time elapsed in each active sprint.</p>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {sprints.length === 0 && <p className="rounded-md bg-bg-subtle px-4 py-6 text-center text-[13px] text-fg-muted">No active sprints.</p>}
-        {sprints.map((s) => {
-          const pct = s.points ? Math.round((s.donePoints / s.points) * 100) : 0;
-          const behind = pct + 15 < s.expectedPct;
-          return (
-            <div key={s.projectKey + s.name}>
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
-                <span className="font-medium">{s.projectName} · {s.name}</span>
-                <span className="flex items-center gap-1.5 text-[12px] text-fg-muted">
-                  {behind ? <Pill tone="warning">Behind</Pill> : <Pill tone="success">On track</Pill>}
-                  {s.blockedTasks > 0 && <Pill tone="danger">{s.blockedTasks} blocked</Pill>}
-                  <CalendarClock className="size-3.5" /> {s.daysLeft}d left · ends {formatDate(s.endDate)}
-                </span>
-              </div>
-              <ProgressBar value={pct} label={`${s.name} points done`} />
-              <div className="mt-1 text-[12px] text-fg-subtle">{s.donePoints}/{s.points} points · {s.doneTasks}/{s.tasks} tasks done · {s.expectedPct}% of time used</div>
+    <Panel title="Sprint health" count={sprints.length} subtitle="Points done against the time used in each active sprint." testId="sprint-health" bodyClassName="space-y-3 py-4">
+      {sprints.length === 0 && <EmptyLine>No active sprints.</EmptyLine>}
+      {sprints.map((s) => {
+        const pct = s.points ? Math.round((s.donePoints / s.points) * 100) : 0;
+        const behind = pct + 15 < s.expectedPct;
+        return (
+          <div key={s.projectKey + s.name} className="flex items-center gap-4 rounded-lg border border-border p-4">
+            <div className="relative shrink-0">
+              <Ring value={pct} size={64} stroke={6} tone={behind ? "warning" : "success"} label={`${pct}% of points done`} />
+              <span className="absolute inset-0 flex items-center justify-center text-[13px] font-semibold tabular-nums">{pct}%</span>
             </div>
-          );
-        })}
-      </CardContent>
-    </Card>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] font-semibold">{s.name}</div>
+                  <div className="truncate text-[12px] text-fg-muted">{s.projectName}</div>
+                </div>
+                <span className={cn("inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-[11.5px] font-medium", behind ? TONE_CLASS.warning : TONE_CLASS.success)}>{behind ? "Behind plan" : "On track"}</span>
+              </div>
+              <div className="relative mt-3 h-1.5 rounded-full bg-neutral-soft" title={`${s.expectedPct}% of sprint time used`}>
+                <div className={cn("h-full rounded-full", behind ? "bg-warning" : "bg-success")} style={{ width: `${pct}%` }} />
+                <span className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-fg/70" style={{ left: `calc(${s.expectedPct}% - 1px)` }} aria-hidden />
+              </div>
+              <div className="mt-3 grid grid-cols-4 gap-2">
+                <Stat label="Points" value={<>{s.donePoints}<span className="text-fg-subtle">/{s.points}</span></>} />
+                <Stat label="Tasks" value={<>{s.doneTasks}<span className="text-fg-subtle">/{s.tasks}</span></>} />
+                <Stat label="Blocked" value={s.blockedTasks} tone={s.blockedTasks ? "danger" : undefined} />
+                <Stat label="Days left" value={s.daysLeft} />
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </Panel>
   );
 }
 
 export function WorkloadCard({ rows, title = "Team workload" }: { rows: Workload[]; title?: string }) {
   const max = Math.max(1, ...rows.map((r) => r.open));
   return (
-    <Card data-testid="workload">
-      <CardHeader>
-        <div>
-          <CardTitle>{title}</CardTitle>
-          <p className="mt-0.5 text-[13px] text-fg-muted">Open items assigned to each person.</p>
+    <Panel
+      title={title}
+      count={rows.length}
+      subtitle="Open items assigned to each person."
+      testId="workload"
+      action={
+        <div className="hidden items-center gap-3 text-[11px] text-fg-muted sm:flex">
+          <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-brand" />Open</span>
+          <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-warning" />Late</span>
+          <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-danger" />Blocked</span>
         </div>
-      </CardHeader>
-      <CardContent>
-        <ul className="space-y-2.5">
-          {rows.map((r) => (
-            <li key={r.person.id} className="flex items-center gap-3 text-[13px]">
-              <Avatar {...r.person} size={24} />
-              <div className="w-[170px] min-w-0 shrink-0">
-                <div className="truncate font-medium">{r.person.name ?? r.person.email}</div>
-                <div className="truncate text-[11px] text-fg-subtle">{r.roles.map((x) => ROLE_SHORT[x as Role] ?? x).join(", ")}</div>
+      }
+    >
+      <ul className="scroll-fade max-h-[440px] overflow-y-auto pr-1">
+        {rows.map((r) => {
+          const clear = r.open - r.blocked - Math.max(0, r.overdue - r.blocked);
+          return (
+            <li key={r.person.id} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-surface-hover">
+              <Avatar {...r.person} size={30} />
+              <div className="w-[150px] min-w-0 shrink-0">
+                <div className="truncate text-[13px] font-medium">{r.person.name ?? r.person.email}</div>
+                <div className="truncate text-[11.5px] text-fg-subtle">{r.roles.map((x) => ROLE_LABEL[x as Role] ?? x).join(", ")}</div>
               </div>
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-soft"><div className="h-full rounded-full bg-brand" style={{ width: `${(r.open / max) * 100}%` }} /></div>
-              <span className="w-6 text-right tabular-nums">{r.open}</span>
-              <span className="flex w-[110px] justify-end gap-1">
-                {r.blocked > 0 && <Pill tone="danger">{r.blocked} blocked</Pill>}
-                {r.overdue > 0 && <Pill tone="warning">{r.overdue} late</Pill>}
-              </span>
+              <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-neutral-soft" role="img" aria-label={`${r.open} open, ${r.overdue} late, ${r.blocked} blocked`}>
+                <div className="flex h-full gap-px" style={{ width: `${(r.open / max) * 100}%` }}>
+                  {clear > 0 && <span className="bg-brand" style={{ flexGrow: clear }} />}
+                  {r.overdue - r.blocked > 0 && <span className="bg-warning" style={{ flexGrow: r.overdue - r.blocked }} />}
+                  {r.blocked > 0 && <span className="bg-danger" style={{ flexGrow: r.blocked }} />}
+                </div>
+              </div>
+              <span className="w-7 text-right text-[13px] font-semibold tabular-nums">{r.open}</span>
             </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+          );
+        })}
+      </ul>
+    </Panel>
   );
 }
 
+const ENVS = ["DEV", "QA", "UAT", "PROD"] as const;
+
 export function ReleasesCard({ releases }: { releases: Dashboard["releases"] }) {
   return (
-    <Card data-testid="releases">
-      <CardHeader>
-        <div>
-          <CardTitle>Upcoming releases</CardTitle>
-          <p className="mt-0.5 text-[13px] text-fg-muted">Where each release has reached, and who still needs to sign off.</p>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {releases.length === 0 && <p className="rounded-md bg-bg-subtle px-4 py-6 text-center text-[13px] text-fg-muted">No releases planned.</p>}
-        <ul className="divide-y divide-border">
-          {releases.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-3 py-2.5 text-[13px]">
-              <span className="font-mono font-medium">{r.version}</span>
-              <span className="text-fg-muted">{r.projectName}</span>
-              <span className="text-[12px] text-fg-subtle">{r.plannedAt ? `planned ${formatDate(r.plannedAt)}` : "unscheduled"}</span>
-              <span className="ml-auto flex flex-wrap gap-1">
-                {(["DEV", "QA", "UAT", "PROD"] as const).map((e) => <Pill key={e} tone={r.envs.includes(e) ? "success" : "neutral"}>{e}</Pill>)}
-                {r.needs.map((k) => <Pill key={k} tone={r.signOffs.includes(k) ? "success" : "warning"}>{ROLE_SHORT[k as Role] ?? k} {r.signOffs.includes(k) ? "✓" : "pending"}</Pill>)}
+    <Panel title="Upcoming releases" count={releases.length} subtitle="How far each release has gone, and who still needs to sign off." testId="releases" bodyClassName="space-y-2.5 py-4">
+      {releases.length === 0 && <EmptyLine>No releases planned.</EmptyLine>}
+      {releases.map((r) => {
+        const reached = ENVS.filter((e) => r.envs.includes(e)).length;
+        return (
+          <div key={r.id} className="rounded-lg border border-border p-3.5">
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-md bg-bg-subtle px-2 py-0.5 font-mono text-[12.5px] font-semibold">{r.version}</span>
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-muted">{r.projectName}</span>
+              <span className={cn("flex shrink-0 items-center gap-1 text-[12px]", r.plannedAt && r.plannedAt < new Date() ? "font-medium text-warning" : "text-fg-subtle")}>
+                <CalendarClock className="size-3.5" aria-hidden />
+                {r.plannedAt ? formatDate(r.plannedAt) : "Unscheduled"}
               </span>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+            </div>
+            <div className="mt-3.5 flex items-center" aria-label={`Deployed to ${r.envs.join(", ") || "no environment yet"}`}>
+              {ENVS.map((e, i) => {
+                const done = r.envs.includes(e);
+                return (
+                  <div key={e} className={cn("flex items-center", i < ENVS.length - 1 && "flex-1")}>
+                    <div className="flex flex-col items-center gap-1">
+                      <span className={cn("flex size-5 items-center justify-center rounded-full border-2", done ? "border-success bg-success text-white" : i === reached ? "border-brand bg-surface" : "border-border bg-surface")}>
+                        {done && <Check className="size-3" strokeWidth={3} />}
+                      </span>
+                      <span className={cn("text-[10.5px] font-medium", done ? "text-fg" : "text-fg-subtle")}>{e}</span>
+                    </div>
+                    {i < ENVS.length - 1 && <span className={cn("mx-1 mb-4 h-0.5 flex-1 rounded-full", i < reached - 1 ? "bg-success" : "bg-border")} />}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5 text-[12px]">
+              <span className="mr-1 text-fg-subtle">Sign-off</span>
+              {r.needs.map((k) => {
+                const ok = r.signOffs.includes(k);
+                return (
+                  <span key={k} className={cn("inline-flex h-6 items-center gap-1 rounded-full px-2 font-medium", ok ? TONE_CLASS.success : "border border-dashed border-border-strong text-fg-muted")}>
+                    {ok ? <Check className="size-3" /> : <Clock className="size-3" />}
+                    {ROLE_LABEL[k as Role] ?? k}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </Panel>
   );
 }
 
 export function ActivityCard({ activity }: { activity: Dashboard["activity"] }) {
   return (
-    <Card>
-      <CardHeader><CardTitle>Recent activity</CardTitle></CardHeader>
-      <CardContent>
-        {activity.length === 0 ? (
-          <p className="py-6 text-center text-[13px] text-fg-muted">No activity yet.</p>
-        ) : (
-          <ol className="space-y-3.5">
-            {activity.map((a) => (
-              <li key={a.id} className="flex gap-3">
-                <Avatar name={a.actor?.name} email={a.actor?.email} image={a.actor?.image} size={24} />
-                <div className="min-w-0 text-[13px]">
-                  <span className="font-medium">{a.actor?.name ?? "Someone"}</span> <span className="text-fg-muted">{a.summary ?? a.action.toLowerCase()}</span>
-                  <div className="text-[12px] text-fg-subtle">{a.projectKey && <span className="font-mono">{a.projectKey} · </span>}{timeAgo(a.createdAt)}</div>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </CardContent>
-    </Card>
+    <Panel title="Recent activity" bodyClassName="py-4">
+      {activity.length === 0 ? (
+        <EmptyLine>No activity yet.</EmptyLine>
+      ) : (
+        <ol className="relative space-y-4 before:absolute before:bottom-2 before:left-[13px] before:top-2 before:w-px before:bg-border">
+          {activity.map((a) => (
+            <li key={a.id} className="relative flex gap-3">
+              <Avatar name={a.actor?.name} email={a.actor?.email} image={a.actor?.image} size={26} />
+              <div className="min-w-0 text-[13px] leading-5">
+                <span className="font-medium">{a.actor?.name ?? "Someone"}</span> <span className="text-fg-muted">{a.summary ?? a.action.toLowerCase()}</span>
+                <div className="text-[12px] text-fg-subtle">{a.projectKey && <span className="font-mono">{a.projectKey} · </span>}{timeAgo(a.createdAt)}</div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Panel>
   );
 }
 
-export const FLAG_ICONS = { waiting: <AlertTriangle />, blocked: <Ban />, overdue: <Clock /> };
