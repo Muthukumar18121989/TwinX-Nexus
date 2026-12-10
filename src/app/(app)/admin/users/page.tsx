@@ -23,6 +23,7 @@ export default async function UsersPage() {
     email: u.email,
     image: u.image,
     isAdmin: u.isAdmin,
+    isProjectHead: u.isProjectHead,
     status: invites.some((i) => i.email === u.email) && !u.isActive ? "INVITED" : u.isActive ? "ACTIVE_USER" : "INACTIVE_USER",
     projects: u.memberships.map((m) => `${m.project.name} (${m.role})`),
     projectCount: u.memberships.length,

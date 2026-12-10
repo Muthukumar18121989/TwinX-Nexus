@@ -37,6 +37,12 @@ export const STATUS: Record<string, StatusDef> = {
   PLANNED: { label: "Planned", tone: "neutral", icon: Clock },
   ACTIVE: { label: "Active", tone: "info", icon: CircleDot },
   COMPLETED: { label: "Completed", tone: "success", icon: CircleCheck },
+  // Defects
+  OPEN: { label: "Open", tone: "danger", icon: CircleDot },
+  REOPENED: { label: "Reopened", tone: "danger", icon: CircleAlert },
+  FIXED: { label: "Fixed", tone: "info", icon: CircleCheck },
+  VERIFIED: { label: "Verified", tone: "success", icon: CircleCheck },
+  CLOSED: { label: "Closed", tone: "neutral", icon: Archive },
   // Tests / deploys
   NOT_RUN: { label: "Not run", tone: "neutral", icon: Circle },
   PASS: { label: "Pass", tone: "success", icon: CircleCheck },

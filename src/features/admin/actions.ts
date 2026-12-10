@@ -66,6 +66,20 @@ export async function inviteUser(input: z.input<typeof inviteSchema>): Promise<A
   }
 }
 
+/** Project Head: sees and approves every project, but has no admin pages. */
+export async function setUserProjectHead(userId: string, isProjectHead: boolean): Promise<ActionResult> {
+  try {
+    const admin = await requireAdmin();
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: userId, organizationId: admin.organizationId } });
+    await prisma.user.update({ where: { id: userId }, data: { isProjectHead } });
+    await audit({ actorId: admin.id, action: "ROLE_CHANGE", entityType: "User", entityId: userId, summary: `${isProjectHead ? "Made" : "Removed"} ${before.email} ${isProjectHead ? "a" : "as"} Project Head`, before: { isProjectHead: before.isProjectHead }, after: { isProjectHead } });
+    revalidatePath("/admin/users");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function setUserAdmin(userId: string, isAdmin: boolean): Promise<ActionResult> {
   try {
     const admin = await requireAdmin();
