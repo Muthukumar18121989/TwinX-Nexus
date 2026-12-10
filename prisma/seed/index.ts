@@ -13,6 +13,12 @@ const ago = (d: number) => new Date(Date.now() - d * day);
 const ahead = (d: number) => new Date(Date.now() + d * day);
 
 async function main() {
+  // Deploy builds run the seed with SEED_IF_EMPTY=1: seed a fresh database once,
+  // and leave an existing one (with real data) untouched on every later deploy.
+  if (process.env.SEED_IF_EMPTY === "1" && (await prisma.organization.count()) > 0) {
+    console.log("Database already has data; skipping seed.");
+    return;
+  }
   console.log("Resetting database…");
   await prisma.$executeRawUnsafe(`
     DO $$ DECLARE r RECORD; BEGIN
