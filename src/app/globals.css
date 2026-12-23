@@ -173,3 +173,9 @@
 .tx-prose a { color: var(--brand); text-decoration: underline; text-underline-offset: 2px; }
 .tx-prose hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
 .tx-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--fg-subtle); float: left; height: 0; pointer-events: none; }
+
+/* Thin scrollbars for capped dashboard lists. */
+.scroll-fade {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
