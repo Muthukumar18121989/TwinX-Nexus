@@ -110,13 +110,17 @@ function Editor({ projectKey, flow, graph, screens, stories, storyOptions, comme
 
   const add = (kind: StepKind) => {
     // Place it right of the selected step and connect the two; otherwise drop it mid-view.
+    const from = node ?? (nodes.length === 1 ? nodes[0] : undefined); // a new flow only has its Start step
     const box = canvas.current!.getBoundingClientRect();
-    const position = node ? { x: node.position.x + 290, y: node.position.y } : rf.screenToFlowPosition({ x: box.left + box.width / 2 - 80, y: box.top + box.height / 2 - 40 });
+    const position = from ? { x: from.position.x + 290, y: from.position.y } : rf.screenToFlowPosition({ x: box.left + box.width / 2 - 80, y: box.top + box.height / 2 - 40 });
     while (nodes.some((n) => Math.abs(n.position.x - position.x) < 150 && Math.abs(n.position.y - position.y) < 90)) position.y += 200;
     const id = crypto.randomUUID();
     const label = kind === "START" || kind === "END" ? KIND_LABEL[kind] : "";
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { id, type: kind, position, data: { label, screenId: null }, selected: true }]);
-    if (node && node.type !== "END" && kind !== "START") setEdges((es) => [...es.map((e) => ({ ...e, selected: false })), { id: crypto.randomUUID(), source: node.id, target: id, ...edgeStyle }]);
+    if (from && from.type !== "END" && kind !== "START") setEdges((es) => [...es.map((e) => ({ ...e, selected: false })), { id: crypto.randomUUID(), source: from.id, target: id, ...edgeStyle }]);
+    // Keep the new step in view once it has been measured.
+    const right = rf.flowToScreenPosition({ x: position.x + 240, y: position.y + 200 });
+    if (right.x > box.right || right.y > box.bottom) setTimeout(() => void rf.fitView({ padding: 40, maxZoom: 1, duration: 200 }), 60);
   };
   const connect = (c: Connection) => setEdges((es) => addEdge({ ...c, id: crypto.randomUUID(), ...edgeStyle }, es));
   const setData = (id: string, d: Partial<StepNode["data"]>) => setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...d } } : n)));
