@@ -1,9 +1,9 @@
-/* eslint-disable no-console */
 // Seeds the "TwinX Platform" demo project plus two smaller projects.
 // Each phase extends this seed with data for the modules it adds.
 import { PrismaClient, type Role, type DesignStatus, type BuildStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { DEFAULT_MATRIX, MODULES, ROLES } from "../../src/server/rbac/modules";
+import { seedRequirementsSpace } from "./phase2";
 
 const prisma = new PrismaClient();
 export const DEMO_PASSWORD = "TwinX!demo2026";
@@ -22,7 +22,9 @@ async function main() {
     const realUsers = await prisma.user.count({ where: { NOT: { email: { endsWith: "@twinx.dev" } } } });
     const hasCurrentDemo = (await prisma.user.count({ where: { email: "head@twinx.dev" } })) > 0;
     if (realUsers > 0 || hasCurrentDemo) {
-      console.log("Database already has data; skipping seed.");
+      console.log("Database already has data; skipping the full seed.");
+      // Phase 2 adds demo data for the Requirements space only where it's missing.
+      await seedRequirementsSpace(prisma);
       return;
     }
     console.log("Older demo data found; refreshing it for role dashboards.");
@@ -290,6 +292,7 @@ async function main() {
     ],
   });
 
+  await seedRequirementsSpace(prisma);
   console.log(`Seeded org "${org.name}" with ${people.length} users and 3 projects.`);
   console.log(`Sign in as admin@twinx.dev, head@twinx.dev (Project Head), pm@twinx.dev (Project Manager), or ba@, po@, ux@, fe@, be@, architect@twinx.dev with password ${DEMO_PASSWORD}`);
 }

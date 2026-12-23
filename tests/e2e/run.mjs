@@ -1,4 +1,4 @@
-// Phase 1 end-to-end checks against a running server (default http://localhost:3000).
+// End-to-end checks (Phases 1–2) against a running server (default http://localhost:3000).
 // Usage: npm run e2e   (SCREENSHOTS=dir to save screenshots)
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -256,6 +256,160 @@ await check("dark mode renders projects and overview", async () => {
   await page.waitForTimeout(300);
   await shot(page, "11-overview-dark");
   assert(!bg.includes("255, 255, 255"), `body background is ${bg}`);
+});
+
+console.log("Requirements space (Phase 2)");
+const ba = await login(browser, "ba@twinx.dev", { scale: 2 });
+const po = await login(browser, "po@twinx.dev");
+const drawer = (page) => page.getByRole("dialog");
+let newReqUrl = "";
+await check("BA creates a requirement with acceptance criteria; it gets the next ID", async () => {
+  const { page } = ba;
+  await page.goto(`${BASE}/p/TWX/requirements`);
+  await page.getByRole("cell", { name: "TWX-REQ-001" }).waitFor();
+  await shot(page, "20-requirements-register");
+  await page.getByRole("button", { name: "New requirement" }).first().click();
+  await page.fill("#rq-title", "Operators can mute an alert for 30 minutes");
+  await page.getByLabel("Acceptance criterion 1").fill("Given an alert, when I mute it, then it stays hidden for 30 minutes");
+  await page.getByRole("button", { name: "Create requirement" }).click();
+  await drawer(page).getByText("TWX-REQ-011").waitFor({ timeout: 20000 });
+  const ac = await drawer(page).getByLabel("Acceptance criterion 1").inputValue();
+  assert(ac.startsWith("Given an alert, when I mute it"), `criterion is "${ac}"`);
+  newReqUrl = page.url();
+  assert(newReqUrl.includes("open="), "drawer URL not shareable");
+});
+await check("BA submits it; PO approves; it is locked with a v1 snapshot", async () => {
+  await ba.page.getByRole("button", { name: "Submit for review" }).click();
+  await drawer(ba.page).getByText("Waiting for the Product Owner’s review.").waitFor();
+  await po.page.goto(newReqUrl);
+  await drawer(po.page).getByRole("button", { name: "Approve" }).click();
+  await drawer(po.page).getByText("Approved and locked").waitFor();
+  await drawer(po.page).getByText(/approved by/).first().waitFor();
+  await ba.page.goto(newReqUrl);
+  await drawer(ba.page).getByText("Approved and locked").waitFor();
+  assert(await ba.page.locator("#rq-edit-title").isDisabled(), "title still editable after approval");
+});
+await check("starting a new version reopens it as v2 draft", async () => {
+  await drawer(ba.page).getByRole("button", { name: "Start new version" }).click();
+  await drawer(ba.page).getByText("v2", { exact: true }).waitFor();
+  assert(!(await ba.page.locator("#rq-edit-title").isDisabled()), "v2 not editable");
+});
+await check("PO request-changes needs a comment and notifies the owner", async () => {
+  await drawer(ba.page).getByRole("button", { name: "Submit for review" }).click();
+  await drawer(ba.page).getByText("Waiting for the Product Owner’s review.").waitFor();
+  await po.page.goto(newReqUrl);
+  await drawer(po.page).getByRole("button", { name: "Request changes" }).click();
+  assert(await drawer(po.page).getByRole("button", { name: "Send back" }).isDisabled(), "Send back enabled without comment");
+  await po.page.fill("#changes-note", "Say who can unmute it.");
+  await drawer(po.page).getByRole("button", { name: "Send back" }).click();
+  await drawer(po.page).getByText("Say who can unmute it.").first().waitFor();
+});
+await check("traceability shows linked screens, tasks and releases for TWX-REQ-004", async () => {
+  const { page } = ba;
+  await page.goto(`${BASE}/p/TWX/requirements`);
+  await page.getByRole("cell", { name: "TWX-REQ-004" }).click();
+  const d = drawer(page);
+  await d.getByText("Alert rule editor").waitFor({ timeout: 20000 });
+  await d.getByText("Wire alert API to list").waitFor();
+  await d.getByText("v1.0.0").waitFor();
+  await shot(page, "21-requirement-drawer");
+});
+await check("UX (view only) sees requirements but can't create or upload", async () => {
+  const { page } = ux;
+  await page.goto(`${BASE}/p/TWX/requirements`);
+  await page.getByRole("cell", { name: "TWX-REQ-001" }).waitFor();
+  assert((await page.getByRole("button", { name: "New requirement" }).count()) === 0, "New requirement visible to UX");
+  const res = await page.request.post(`${BASE}/api/p/TWX/documents`, { multipart: { files: { name: "x.txt", mimeType: "text/plain", buffer: Buffer.from("hello") } } });
+  assert(res.status() === 403, `upload status ${res.status()}`);
+});
+let pdfPath = "";
+await check("BA uploads a PDF: preview, extracted text, download", async () => {
+  const { page } = ba;
+  const { tmpdir } = await import("node:os");
+  pdfPath = `${tmpdir()}/Escalation spec.pdf`;
+  const gen = await browser.newPage();
+  await gen.setContent("<h1>Escalation spec</h1><p>Critical alerts escalate to the shift lead after ten minutes.</p>");
+  await gen.pdf({ path: pdfPath });
+  await gen.close();
+  await page.goto(`${BASE}/p/TWX/requirements/documents`);
+  await page.getByText("Northwind alerting PRD").first().waitFor();
+  await page.setInputFiles('input[aria-label="Choose files to upload"]', pdfPath);
+  const d = drawer(page);
+  await d.getByText(/characters from v1/).waitFor({ timeout: 30000 });
+  await d.getByText(/characters from v1/).click();
+  await d.getByText("Critical alerts escalate to the shift lead").waitFor();
+  await d.locator("iframe").waitFor();
+  const src = await d.locator("iframe").getAttribute("src");
+  const inline = await page.request.get(`${BASE}${src.split("#")[0]}`);
+  assert(inline.headers()["content-type"] === "application/pdf" && inline.headers()["content-disposition"].startsWith("inline"), "PDF not served inline");
+  const dl = await page.request.get(`${BASE}${src.split("#")[0]}?download=1`);
+  assert(dl.headers()["content-disposition"].startsWith("attachment"), "download not an attachment");
+  await shot(page, "22-document-drawer");
+});
+await check("a fake PDF (wrong content) is rejected", async () => {
+  const res = await ba.page.request.post(`${BASE}/api/p/TWX/documents`, { multipart: { files: { name: "evil.pdf", mimeType: "application/pdf", buffer: Buffer.from("MZ not a pdf") } } });
+  const body = await res.json();
+  assert(res.status() === 400 && /doesn't look like a real PDF/.test(body.errors?.[0] ?? ""), `status ${res.status()} ${JSON.stringify(body)}`);
+});
+await check("upload a new version; v1 stays in history", async () => {
+  const { page } = ba;
+  await page.setInputFiles('input[aria-label="Choose a new version"]', pdfPath);
+  await drawer(page).getByText("v2", { exact: true }).first().waitFor({ timeout: 30000 });
+  await drawer(page).getByRole("button", { name: "Make current" }).waitFor();
+});
+await check("create a requirement from a document pre-fills the source", async () => {
+  const { page } = ba;
+  await drawer(page).getByRole("link", { name: "Create requirement from this" }).click();
+  await page.getByRole("dialog", { name: "New requirement" }).waitFor();
+  await page.getByRole("combobox", { name: "Source document" }).getByText("Escalation spec").waitFor();
+  await page.keyboard.press("Escape");
+});
+await check("Cmd+K search finds text inside an uploaded PDF", async () => {
+  const res = await ba.page.request.get(`${BASE}/api/p/TWX/search?q=shift%20lead`);
+  const { hits } = await res.json();
+  assert(hits.some((h) => h.type === "Document" && h.title === "Escalation spec"), JSON.stringify(hits.map((h) => h.title)));
+});
+await check("backlog tree shows epics → features → stories; BA adds a story", async () => {
+  const { page } = ba;
+  await page.goto(`${BASE}/p/TWX/requirements/backlog`);
+  await page.getByText("Alerting and incident response").waitFor();
+  await page.getByText(/I want to acknowledge an alert from the list/).waitFor();
+  await shot(page, "23-backlog-tree");
+  await page.getByRole("button", { name: "Story" }).nth(1).click();
+  await page.fill("#st-as", "shift lead");
+  await page.fill("#st-want", "to see who acknowledged each alert");
+  await page.fill("#st-so", "I can follow up at handover");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await drawer(page).getByText("TWX-STORY-009").waitFor({ timeout: 20000 });
+});
+await check("PRD from a template autosaves", async () => {
+  const { page } = ba;
+  await page.goto(`${BASE}/p/TWX/requirements/prd`);
+  await page.getByText("Alerting v1 PRD").waitFor();
+  await page.getByRole("button", { name: "New document" }).first().click();
+  await page.fill("#prd-title", "Escalation feature brief");
+  await page.getByRole("radio", { name: /Feature brief/ }).click();
+  await page.getByRole("button", { name: "Create" }).click();
+  await page.waitForURL(/\/prd\/c/);
+  await page.locator(".tx-prose").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" Ten minutes, then the shift lead.");
+  await page.waitForFunction(() => document.querySelector('[data-testid="save-state"]')?.textContent?.includes("Saved"), null, { timeout: 15000 });
+  await page.reload();
+  await page.getByText("Ten minutes, then the shift lead.").waitFor();
+  await shot(page, "24-prd-editor");
+});
+const darkBa = await login(browser, "ba@twinx.dev", { dark: true, scale: 2 });
+await check("dark mode: register and document library", async () => {
+  const { page } = darkBa;
+  await page.goto(`${BASE}/p/TWX/requirements`);
+  await page.getByRole("cell", { name: "TWX-REQ-001" }).waitFor();
+  await page.waitForTimeout(300);
+  await shot(page, "25-requirements-dark");
+  await page.goto(`${BASE}/p/TWX/requirements/documents`);
+  await page.getByText("Northwind alerting PRD").first().waitFor();
+  await page.waitForTimeout(300);
+  await shot(page, "26-documents-dark");
 });
 
 await browser.close();
