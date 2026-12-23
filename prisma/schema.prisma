@@ -399,6 +399,7 @@ model Document {
   folderId     String?
   folder       Folder?           @relation(fields: [folderId], references: [id])
   title        String
+  description  String?
   kind         String // PRD, BRD, MEETING_NOTES, OTHER
   tags         String[]
   currentVerId String?
@@ -423,6 +424,7 @@ model DocumentVersion {
   sizeBytes     Int
   checksum      String
   extractedText String?  @db.Text
+  data          Bytes? // file bytes when no S3 bucket is configured (storageKey "db:")
   scanStatus    String   @default("PENDING") // PENDING, CLEAN, REJECTED
   uploadedById  String
   createdAt     DateTime @default(now())
@@ -431,27 +433,43 @@ model DocumentVersion {
 }
 
 model Requirement {
-  id                 String          @id @default(cuid())
+  id                 String                @id @default(cuid())
   projectId          String
-  project            Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project            Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
   code               String // TWX-REQ-001
   title              String
   description        Json? // rich text (Tiptap JSON)
-  type               RequirementType @default(FUNCTIONAL)
-  priority           Priority        @default(SHOULD)
-  status             ApprovalState   @default(DRAFT)
+  descriptionText    String?               @db.Text // plain text of description, for search and AI
+  type               RequirementType       @default(FUNCTIONAL)
+  priority           Priority              @default(SHOULD)
+  status             ApprovalState         @default(DRAFT)
   ownerId            String?
   sourceDocumentId   String?
-  sourceDocument     Document?       @relation(fields: [sourceDocumentId], references: [id])
+  sourceDocument     Document?             @relation(fields: [sourceDocumentId], references: [id])
   acceptanceCriteria Json?
-  version            Int             @default(1)
+  version            Int                   @default(1)
   lockedAt           DateTime?
   snapshot           Json? // last approved version
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  revisions          RequirementRevision[]
 
   @@unique([projectId, code])
   @@index([projectId, status])
+}
+
+// Frozen copy of a requirement each time it is approved.
+model RequirementRevision {
+  id            String      @id @default(cuid())
+  projectId     String
+  requirementId String
+  requirement   Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  version       Int
+  snapshot      Json
+  approvedById  String
+  approvedAt    DateTime    @default(now())
+
+  @@unique([requirementId, version])
 }
 
 model Epic {
@@ -502,16 +520,18 @@ model UserStory {
 }
 
 model PrdDoc {
-  id        String        @id @default(cuid())
-  projectId String
-  project   Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title     String
-  template  String // PRD, BRD, FEATURE_BRIEF
-  content   Json // Tiptap JSON
-  status    ApprovalState @default(DRAFT)
-  authorId  String
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  id          String        @id @default(cuid())
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  template    String // PRD, BRD, FEATURE_BRIEF
+  content     Json // Tiptap JSON
+  contentText String?       @db.Text
+  status      ApprovalState @default(DRAFT)
+  authorId    String
+  updatedById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 }
 
 // ───────────── UX ─────────────
@@ -614,36 +634,36 @@ model Screen {
 }
 
 model Component {
-  id          String            @id @default(cuid())
-  projectId   String
-  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  name        String
-  category    String?
-  props       Json? // [{ name, type, default }]
-  variants    String[]
-  usageNotes  String?
-  aiSummary   String?           @db.Text
-  screens     ScreenComponent[]
+  id         String            @id @default(cuid())
+  projectId  String
+  project    Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name       String
+  category   String?
+  props      Json? // [{ name, type, default }]
+  variants   String[]
+  usageNotes String?
+  aiSummary  String?           @db.Text
+  screens    ScreenComponent[]
 
   @@unique([projectId, name])
 }
 
 model ScreenComponent {
-  id               String     @id @default(cuid())
-  projectId        String
-  screenId         String
-  screen           Screen     @relation(fields: [screenId], references: [id], onDelete: Cascade)
-  componentId      String
-  component        Component  @relation(fields: [componentId], references: [id], onDelete: Cascade)
-  instanceName     String?
-  variant          String?
-  states           String[] // default, hover, disabled, error, loading
-  functionality    String?    @db.Text
-  validationRules  String?
-  dataBinding      String? // API / data binding notes
-  interactions     String? // navigation targets
-  order            Int        @default(0)
-  hotspots         Hotspot[]
+  id              String    @id @default(cuid())
+  projectId       String
+  screenId        String
+  screen          Screen    @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  componentId     String
+  component       Component @relation(fields: [componentId], references: [id], onDelete: Cascade)
+  instanceName    String?
+  variant         String?
+  states          String[] // default, hover, disabled, error, loading
+  functionality   String?   @db.Text
+  validationRules String?
+  dataBinding     String? // API / data binding notes
+  interactions    String? // navigation targets
+  order           Int       @default(0)
+  hotspots        Hotspot[]
 }
 
 model Hotspot {
@@ -857,15 +877,15 @@ model Defect {
 // ───────────── Deployments ─────────────
 
 model Release {
-  id           String        @id @default(cuid())
-  projectId    String
-  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  version      String
-  notes        String?       @db.Text
-  plannedAt    DateTime?
-  checklist    Json? // readiness items
-  signOffs     Json? // { PO: {userId, at}, ARCHITECT: …, QA: … }
-  deployments  Deployment[]
+  id          String       @id @default(cuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version     String
+  notes       String?      @db.Text
+  plannedAt   DateTime?
+  checklist   Json? // readiness items
+  signOffs    Json? // { PO: {userId, at}, ARCHITECT: …, QA: … }
+  deployments Deployment[]
 
   @@unique([projectId, version])
 }
@@ -888,14 +908,14 @@ model Deployment {
 
 // Generic many-to-many traceability: requirement ↔ screen ↔ task ↔ test ↔ API ↔ release.
 model EntityLink {
-  id         String     @id @default(cuid())
-  projectId  String
-  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  fromType   EntityType
-  fromId     String
-  toType     EntityType
-  toId       String
-  createdAt  DateTime   @default(now())
+  id        String     @id @default(cuid())
+  projectId String
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fromType  EntityType
+  fromId    String
+  toType    EntityType
+  toId      String
+  createdAt DateTime   @default(now())
 
   @@unique([fromType, fromId, toType, toId])
   @@index([projectId, toType, toId])
@@ -932,16 +952,16 @@ model Attachment {
 }
 
 model Approval {
-  id          String        @id @default(cuid())
-  projectId   String
-  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  entityType  EntityType
-  entityId    String
-  fromState   ApprovalState
-  toState     ApprovalState
-  actorId     String
-  comment     String?
-  createdAt   DateTime      @default(now())
+  id         String        @id @default(cuid())
+  projectId  String
+  project    Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  entityType EntityType
+  entityId   String
+  fromState  ApprovalState
+  toState    ApprovalState
+  actorId    String
+  comment    String?
+  createdAt  DateTime      @default(now())
 
   @@index([entityType, entityId])
 }

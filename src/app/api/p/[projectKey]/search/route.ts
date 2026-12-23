@@ -15,14 +15,23 @@ export async function GET(req: Request, { params }: { params: Promise<{ projectK
   const base = `/p/${ctx.project.key}`;
   const can = (m: keyof typeof ctx.access) => atLeast(ctx.access[m], "VIEW");
 
-  const [reqs, screens, apis, tasks] = await Promise.all([
-    can("REQUIREMENTS") ? db.requirement.findMany({ where: { OR: [{ title: like }, { code: like }] }, take: 6 }) : [],
+  const [reqs, screens, apis, tasks, epics, stories, docs, prds] = await Promise.all([
+    can("REQUIREMENTS") ? db.requirement.findMany({ where: { OR: [{ title: like }, { code: like }, { descriptionText: like }] }, take: 6 }) : [],
     can("UX") ? db.screen.findMany({ where: { OR: [{ name: like }, { code: like }, { route: like }] }, take: 6 }) : [],
     can("BACKEND") ? db.api.findMany({ where: { OR: [{ path: like }, { description: like }] }, take: 6 }) : [],
     can("SPRINTS") ? db.task.findMany({ where: { OR: [{ title: like }, { code: like }] }, take: 6 }) : [],
+    can("REQUIREMENTS") ? db.epic.findMany({ where: { OR: [{ title: like }, { code: like }] }, take: 4, select: { id: true, code: true, title: true } }) : [],
+    can("REQUIREMENTS") ? db.userStory.findMany({ where: { OR: [{ iWant: like }, { code: like }, { asA: like }] }, take: 5, select: { id: true, code: true, iWant: true } }) : [],
+    // Documents match on title, tags, or the text extracted from the current file.
+    can("REQUIREMENTS") ? db.document.findMany({ where: { OR: [{ title: like }, { tags: { has: q.toLowerCase() } }, { versions: { some: { extractedText: like } } }] }, take: 5, select: { id: true, title: true, kind: true } }) : [],
+    can("REQUIREMENTS") ? db.prdDoc.findMany({ where: { OR: [{ title: like }, { contentText: like }] }, take: 4, select: { id: true, title: true } }) : [],
   ]);
   const hits = [
     ...reqs.map((r) => ({ id: r.id, type: "Requirement", title: `${r.code} · ${r.title}`, href: `${base}/requirements?open=${r.id}` })),
+    ...epics.map((e) => ({ id: e.id, type: "Epic", title: `${e.code} · ${e.title}`, href: `${base}/requirements/backlog?open=EPIC:${e.id}` })),
+    ...stories.map((u) => ({ id: u.id, type: "Story", title: `${u.code} · I want ${u.iWant}`, href: `${base}/requirements/backlog?open=USER_STORY:${u.id}` })),
+    ...docs.map((d) => ({ id: d.id, type: "Document", title: d.title, href: `${base}/requirements/documents?open=${d.id}` })),
+    ...prds.map((d) => ({ id: d.id, type: "PRD", title: d.title, href: `${base}/requirements/prd/${d.id}` })),
     ...screens.map((s) => ({ id: s.id, type: "Screen", title: `${s.code} · ${s.name}`, subtitle: s.route ?? undefined, href: `${base}/ux/screens/${s.code}` })),
     ...apis.map((a) => ({ id: a.id, type: "API", title: `${a.method} ${a.path}`, href: `${base}/backend?open=${a.id}` })),
     ...tasks.map((t) => ({ id: t.id, type: "Task", title: `${t.code} · ${t.title}`, href: `${base}/sprints?open=${t.id}` })),

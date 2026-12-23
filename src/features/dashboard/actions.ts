@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/server/db";
 import { requireAccess } from "@/server/rbac/access";
 import { audit } from "@/server/audit";
+import { transitionRequirement } from "@/features/requirements/service";
 
 type Result = { ok: true } | { ok: false; error: string };
 type Kind = "requirement" | "design" | "release";
@@ -13,18 +14,9 @@ type Decision = "approve" | "changes";
 export async function decideApproval(projectKey: string, kind: Kind, id: string, decision: Decision, comment?: string): Promise<Result> {
   try {
     if (kind === "requirement") {
+      // Same workflow as the requirements register: locks, stores a revision, notifies the owner.
       const ctx = await requireAccess(projectKey, "REQUIREMENTS", "APPROVE");
-      const req = await prisma.requirement.findFirstOrThrow({ where: { id, projectId: ctx.project.id } });
-      if (req.status !== "IN_REVIEW") throw new Error("This requirement is no longer in review.");
-      const toState = decision === "approve" ? "APPROVED" : "CHANGES_REQUESTED";
-      await prisma.$transaction([
-        prisma.requirement.update({
-          where: { id },
-          data: decision === "approve" ? { status: toState, lockedAt: new Date(), snapshot: { title: req.title, description: req.description ?? null, version: req.version } } : { status: toState },
-        }),
-        prisma.approval.create({ data: { projectId: ctx.project.id, entityType: "REQUIREMENT", entityId: id, fromState: "IN_REVIEW", toState, actorId: ctx.user.id, comment } }),
-      ]);
-      await audit({ actorId: ctx.user.id, projectId: ctx.project.id, action: decision === "approve" ? "APPROVE" : "UPDATE", entityType: "Requirement", entityId: id, summary: `${decision === "approve" ? "approved" : "requested changes on"} ${req.code} · ${req.title}` });
+      await transitionRequirement(ctx, id, decision === "approve" ? "approve" : "changes", comment ?? (decision === "changes" ? "Sent back from the dashboard" : undefined));
     } else if (kind === "design") {
       const ctx = await requireAccess(projectKey, "UX", "APPROVE");
       const screen = await prisma.screen.findFirstOrThrow({ where: { id, projectId: ctx.project.id } });

@@ -15,7 +15,7 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
  */
 const PROJECT_SCOPED = new Set([
   "ProjectMember", "IdCounter", "Folder", "Document", "DocumentVersion", "Requirement", "Epic",
-  "Feature", "UserStory", "PrdDoc", "IANode", "UserFlow", "Screen", "Component", "ScreenComponent",
+  "Feature", "UserStory", "PrdDoc", "RequirementRevision", "IANode", "UserFlow", "Screen", "Component", "ScreenComponent",
   "RepoConnection", "RepoSyncRun", "Api", "Service", "Adr", "Diagram", "TechItem", "Sprint", "Task",
   "TestCase", "TestRun", "Defect", "Release", "Deployment", "EntityLink", "Comment", "Attachment",
   "Approval", "AuditLog", "Notification", "SavedView", "AIConversation", "Embedding",
