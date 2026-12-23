@@ -546,22 +546,29 @@ model IANode {
   label     String
   order     Int      @default(0)
   screenId  String?
-  screen    Screen?  @relation(fields: [screenId], references: [id])
-  status    String   @default("PLANNED")
+  screen    Screen?  @relation(fields: [screenId], references: [id], onDelete: SetNull)
+  status    String   @default("PLANNED") // PLANNED, IN_PROGRESS, DONE
+
+  @@index([projectId, parentId])
 }
 
 model UserFlow {
-  id        String        @id @default(cuid())
-  projectId String
-  project   Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  code      String
-  name      String
-  persona   String?
-  status    ApprovalState @default(DRAFT)
-  nodes     FlowNode[]
-  edges     FlowEdge[]
-  stories   UserStory[]
-  screens   Screen[]
+  id           String        @id @default(cuid())
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code         String
+  name         String
+  description  String?
+  persona      String?
+  status       ApprovalState @default(DRAFT)
+  ownerId      String?
+  graphVersion Int           @default(0) // bumped on every canvas save, to catch two people editing at once
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @default(now()) @updatedAt
+  nodes        FlowNode[]
+  edges        FlowEdge[]
+  stories      UserStory[]
+  screens      Screen[]
 
   @@unique([projectId, code])
 }
@@ -575,6 +582,9 @@ model FlowNode {
   x        Float
   y        Float
   screenId String?
+
+  @@index([flowId])
+  @@index([screenId])
 }
 
 model FlowEdge {
@@ -584,6 +594,8 @@ model FlowEdge {
   sourceId String
   targetId String
   label    String?
+
+  @@index([flowId])
 }
 
 model Screen {
@@ -628,9 +640,35 @@ model Screen {
   components ScreenComponent[]
   iaNodes    IANode[]
   hotspots   Hotspot[]
+  versions   ScreenVersion[]
 
   @@unique([projectId, code])
   @@index([projectId, designStatus])
+}
+
+// One row per design version. A new preview image, or reopening an approved design, starts the next one.
+// The spec (components, hotspots, notes) is frozen into `snapshot` when the design is approved.
+model ScreenVersion {
+  id          String   @id @default(cuid())
+  projectId   String
+  screenId    String
+  screen      Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  version     Int
+  note        String?
+  storageKey  String?
+  fileName    String?
+  mimeType    String?
+  sizeBytes   Int?
+  checksum    String?
+  width       Int?
+  height      Int?
+  data        Bytes? // image bytes when no S3 bucket is configured (storageKey "db:")
+  thumb       Bytes? // small WebP for tables and grids
+  snapshot    Json?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@unique([screenId, version])
 }
 
 model Component {
@@ -641,7 +679,11 @@ model Component {
   category   String?
   props      Json? // [{ name, type, default }]
   variants   String[]
+  states     String[]          @default([])
   usageNotes String?
+  figmaUrl   String?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @default(now()) @updatedAt
   aiSummary  String?           @db.Text
   screens    ScreenComponent[]
 
@@ -662,8 +704,12 @@ model ScreenComponent {
   validationRules String?
   dataBinding     String? // API / data binding notes
   interactions    String? // navigation targets
+  targetScreenId  String? // screen this component navigates to
   order           Int       @default(0)
   hotspots        Hotspot[]
+
+  @@index([screenId])
+  @@index([componentId])
 }
 
 model Hotspot {
@@ -677,6 +723,9 @@ model Hotspot {
   w                 Float
   h                 Float
   note              String?
+  order             Int              @default(0)
+
+  @@index([screenId])
 }
 
 // ───────────── GitHub import ─────────────

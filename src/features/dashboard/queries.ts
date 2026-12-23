@@ -101,7 +101,7 @@ export async function loadDashboard(user: DashUser) {
   for (const s of screens) {
     if (canSee(s.projectId, "UX") && s.designStatus !== "HANDED_OFF")
       items.push({
-        ...base(s.projectId, "ux"), id: `${s.id}:design`, kind: "design", module: "UX", code: s.code, title: s.name, status: s.designStatus,
+        ...base(s.projectId, `ux/screens/${s.code}`), id: `${s.id}:design`, kind: "design", module: "UX", code: s.code, title: s.name, status: s.designStatus,
         ownerId: s.designerId, due: null, blocked: false, blockedReason: null, overdue: false,
         actionable: s.designStatus === "WIREFRAME" || s.designStatus === "IN_DESIGN" || s.designStatus === "APPROVED",
         inReview: s.designStatus === "IN_REVIEW",

@@ -86,7 +86,11 @@ export async function putFile(projectId: string, fileName: string, file: Checked
 }
 
 export async function getFileBytes(versionId: string): Promise<Buffer> {
-  const v = await prisma.documentVersion.findUniqueOrThrow({ where: { id: versionId }, select: { storageKey: true, data: true } });
+  return readStored(await prisma.documentVersion.findUniqueOrThrow({ where: { id: versionId }, select: { storageKey: true, data: true } }));
+}
+
+/** Bytes for any row saved with putFile, wherever they live. */
+export async function readStored(v: { storageKey: string; data: Uint8Array | null }): Promise<Buffer> {
   if (v.storageKey.startsWith("db:")) return Buffer.from(v.data ?? []);
   const c = client();
   if (!c) throw new Error("File storage is not configured.");
