@@ -13,3 +13,11 @@ export async function projectPeople(projectId: string, organizationId: string) {
   return [...map.values()].sort((a, b) => (a.name ?? a.email).localeCompare(b.name ?? b.email));
 }
 export type Person = Awaited<ReturnType<typeof projectPeople>>[number];
+
+/** Throws unless the user can own work in this project (same people projectPeople lists). */
+export async function assertProjectPerson(project: { id: string; organizationId: string }, userId: string | null | undefined, what = "owner") {
+  if (!userId) return;
+  const ok = (await prisma.projectMember.count({ where: { projectId: project.id, userId } })) > 0 ||
+    (await prisma.user.count({ where: { id: userId, organizationId: project.organizationId, OR: [{ isAdmin: true }, { isProjectHead: true }] } })) > 0;
+  if (!ok) throw new Error(`The ${what} must be a member of this project.`);
+}
