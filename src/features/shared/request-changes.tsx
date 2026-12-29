@@ -13,11 +13,11 @@ export function RequestChanges({ onSend, disabled }: { onSend: (note: string) =>
   const id = React.useId();
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild><Button size="sm" variant="secondary" disabled={disabled}><X /> Request changes</Button></PopoverTrigger>
+      <PopoverTrigger asChild><Button type="button" size="sm" variant="secondary" disabled={disabled}><X /> Request changes</Button></PopoverTrigger>
       <PopoverContent align="end" className="w-80 space-y-2 p-3">
         <Label htmlFor={id}>What needs to change?</Label>
         <Textarea id={id} rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
-        <div className="flex justify-end"><Button size="sm" disabled={disabled || !note.trim()} onClick={() => { setOpen(false); onSend(note.trim()); setNote(""); }}>Send back</Button></div>
+        <div className="flex justify-end"><Button type="button" size="sm" disabled={disabled || !note.trim()} onClick={() => { setOpen(false); onSend(note.trim()); setNote(""); }}>Send back</Button></div>
       </PopoverContent>
     </Popover>
   );

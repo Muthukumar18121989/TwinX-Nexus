@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { DEFAULT_MATRIX, MODULES, ROLES } from "../../src/server/rbac/modules";
 import { seedRequirementsSpace } from "./phase2";
 import { seedUxModule } from "./phase3";
+import { seedBuildModules } from "./phase4";
 
 const prisma = new PrismaClient();
 export const DEMO_PASSWORD = "TwinX!demo2026";
@@ -27,6 +28,7 @@ async function main() {
       // Later phases add their demo data only where it's missing.
       await seedRequirementsSpace(prisma);
       await seedUxModule(prisma);
+      await seedBuildModules(prisma);
       return;
     }
     console.log("Older demo data found; refreshing it for role dashboards.");
@@ -143,7 +145,7 @@ async function main() {
         projectId: twx.id, code: `TWX-SCR-${String(n).padStart(3, "0")}`, name, module, route, designStatus, buildStatus,
         buildPercent: pct, designerId: n % 2 ? u.ux.id : u.ux2.id, developerId: u[dev].id, sprintId: sprints[sprintNo - 1].id,
         storyPoints: [3, 5, 8][n % 3], readyForDevAt: designStatus === "HANDED_OFF" ? ago(30 - n) : null,
-        blockers: name === "Alerts" ? "Waiting on alert severity API (TWX-API-012)" : name === "Asset 3D viewer" ? "3D model export from CAD vendor not delivered" : null,
+        blockers: name === "Alerts" ? "Waiting on alert severity API (TWX-API-004)" : name === "Asset 3D viewer" ? "3D model export from CAD vendor not delivered" : null,
         startDate: buildStatus === "NOT_STARTED" ? null : ago(20 - n),
         dueDate: buildStatus === "DONE" ? null : ({ Dashboard: ago(2), "Asset detail": ahead(3), "Asset 3D viewer": ago(4), Alerts: ahead(1), "Work orders": ahead(6), "Alert rule editor": ahead(12), "Telemetry explorer": ahead(14), Reports: ahead(25), Settings: ahead(20), "Notifications centre": ahead(26) } as Record<string, Date>)[name] ?? null,
       },
@@ -296,6 +298,7 @@ async function main() {
 
   await seedRequirementsSpace(prisma);
   await seedUxModule(prisma);
+  await seedBuildModules(prisma);
   console.log(`Seeded org "${org.name}" with ${people.length} users and 3 projects.`);
   console.log(`Sign in as admin@twinx.dev, head@twinx.dev (Project Head), pm@twinx.dev (Project Manager), or ba@, po@, ux@, fe@, be@, architect@twinx.dev with password ${DEMO_PASSWORD}`);
 }

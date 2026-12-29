@@ -9,13 +9,17 @@ import { audit } from "@/server/audit";
 
 const MODULE_OF: Partial<Record<EntityType, Module>> = {
   REQUIREMENT: "REQUIREMENTS", DOCUMENT: "REQUIREMENTS", EPIC: "REQUIREMENTS", FEATURE: "REQUIREMENTS", USER_STORY: "REQUIREMENTS",
-  SCREEN: "UX", USER_FLOW: "UX",
+  SCREEN: "UX", USER_FLOW: "UX", API: "BACKEND", SERVICE: "BACKEND", ADR: "ARCHITECTURE",
 };
+const AUDIT_NAME: Partial<Record<EntityType, string>> = { SCREEN: "Screen", API: "Api", SERVICE: "Service", ADR: "Adr" };
 
 const SUBPATH: Partial<Record<EntityType, string>> = { DOCUMENT: "/documents", EPIC: "/backlog", FEATURE: "/backlog", USER_STORY: "/backlog" };
 
 /** Where a mention notification points. */
 async function hrefFor(projectId: string, projectKey: string, entityType: EntityType, entityId: string) {
+  if (entityType === "API") return `/p/${projectKey}/backend?open=${entityId}`;
+  if (entityType === "SERVICE") return `/p/${projectKey}/backend/services?open=${entityId}`;
+  if (entityType === "ADR") return `/p/${projectKey}/architecture?open=${entityId}`;
   if (entityType === "USER_FLOW") return `/p/${projectKey}/ux/flows/${entityId}`;
   if (entityType === "SCREEN") return `/p/${projectKey}/ux/screens/${(await prisma.screen.findFirstOrThrow({ where: { id: entityId, projectId }, select: { code: true } })).code}`;
   return `/p/${projectKey}/requirements${SUBPATH[entityType] ?? ""}?open=${SUBPATH[entityType] === "/backlog" ? `${entityType}:` : ""}${entityId}`;
@@ -44,9 +48,23 @@ export async function addComment(projectKey: string, entityType: EntityType, ent
       }
     }
     await audit({ actorId: ctx.user.id, projectId: ctx.project.id, action: "CREATE", entityType: "Comment", entityId: comment.id, summary: `commented: “${text.slice(0, 80)}${text.length > 80 ? "…" : ""}”` });
-    revalidatePath(`/p/${ctx.project.key}/${mod === "UX" ? "ux" : "requirements"}`, "layout");
+    revalidatePath(`/p/${ctx.project.key}/${mod.toLowerCase()}`, "layout");
     return { ok: true as const, data: { id: comment.id, createdAt: comment.createdAt } };
   } catch (e) {
     return { ok: false as const, error: e instanceof Error ? e.message : "Something went wrong." };
   }
+}
+
+/** Comments and activity for a record's drawer, loaded when it opens. */
+export async function getThread(projectKey: string, entityType: EntityType, entityId: string) {
+  const mod = MODULE_OF[entityType], name = AUDIT_NAME[entityType];
+  if (!mod || !name) throw new Error("Not available.");
+  const ctx = await requireAccess(projectKey, mod, "VIEW");
+  const p = ctx.project.id;
+  const [comments, activity] = await Promise.all([
+    prisma.comment.findMany({ where: { projectId: p, entityType, entityId }, orderBy: { createdAt: "asc" }, select: { id: true, authorId: true, body: true, createdAt: true } }),
+    prisma.auditLog.findMany({ where: { projectId: p, entityType: name, entityId }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, actorId: true, summary: true, createdAt: true } }),
+  ]);
+  const users = await prisma.user.findMany({ where: { id: { in: [...comments.map((c) => c.authorId), ...activity.map((a) => a.actorId)] } }, select: { id: true, name: true, email: true, image: true } });
+  return { comments, activity, users, me: { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, image: null } };
 }

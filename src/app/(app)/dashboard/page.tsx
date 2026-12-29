@@ -58,7 +58,7 @@ function HeadDashboard({ d, people }: { d: Dashboard; people: Record<string, Per
   const blocked = rank(d.items.filter((i) => i.blocked || i.overdue));
   const flags: Flag[] = [
     { key: "projects", label: "Active projects", value: d.projects.length, hint: `${d.projects.filter((p) => p.sprint).length} with a sprint running`, icon: <FolderKanban />, tone: "brand", href: "/projects" },
-    { key: "approvals", label: "Pending approvals", value: d.approvals.length, hint: "Requirements, designs and releases", icon: <BadgeCheck />, tone: "brand", href: "#approvals" },
+    { key: "approvals", label: "Pending approvals", value: d.approvals.length, hint: "Requirements, designs, technical items, releases", icon: <BadgeCheck />, tone: "brand", href: "#approvals" },
     { key: "blocked", label: "Blocked items", value: d.items.filter((i) => i.blocked).length, hint: "Across all projects", icon: <Ban />, tone: "danger", href: "#attention" },
     { key: "overdue", label: "Overdue items", value: d.items.filter((i) => i.overdue).length, hint: "Past their due date", icon: <Clock />, tone: "warning", href: "#attention" },
   ];

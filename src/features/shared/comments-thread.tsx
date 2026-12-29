@@ -57,7 +57,7 @@ export function CommentsThread({
           rows={1}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(); }}
         />
-        <Button size="icon" className="size-9 shrink-0" aria-label="Post comment" disabled={pending || !text.trim()} onClick={submit}><Send /></Button>
+        <Button type="button" size="icon" className="size-9 shrink-0" aria-label="Post comment" disabled={pending || !text.trim()} onClick={submit}><Send /></Button>
       </div>
     </div>
   );

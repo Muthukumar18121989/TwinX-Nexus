@@ -1,6 +1,6 @@
 import {
   Circle, CircleDashed, CircleDot, CircleCheck, CircleX, CircleAlert, Clock, Eye, PenTool, Send, Archive, Rocket,
-  Loader, Ban, GitPullRequest, type LucideIcon,
+  Loader, Ban, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, type LucideIcon,
 } from "lucide-react";
 
 export type Tone = "neutral" | "brand" | "info" | "success" | "warning" | "danger";
@@ -25,6 +25,28 @@ export const STATUS: Record<string, StatusDef> = {
   DONE: { label: "Done", tone: "success", icon: CircleCheck },
   TODO: { label: "To do", tone: "neutral", icon: Circle },
   BLOCKED: { label: "Blocked", tone: "danger", icon: Ban },
+  // Pull requests
+  PR_DRAFT: { label: "Draft", tone: "neutral", icon: GitPullRequestDraft },
+  PR_OPEN: { label: "Open", tone: "info", icon: GitPullRequest },
+  PR_MERGED: { label: "Merged", tone: "success", icon: GitMerge },
+  PR_CLOSED: { label: "Closed", tone: "danger", icon: GitPullRequestClosed },
+  // Services, environments and integrations
+  SVC_PLANNED: { label: "Planned", tone: "neutral", icon: Clock },
+  SVC_ACTIVE: { label: "Active", tone: "success", icon: CircleCheck },
+  SVC_DEGRADED: { label: "Degraded", tone: "warning", icon: CircleAlert },
+  SVC_DOWN: { label: "Down", tone: "danger", icon: CircleX },
+  SVC_RETIRED: { label: "Retired", tone: "neutral", icon: Archive },
+  // Technology choices
+  TECH_PROPOSED: { label: "Proposed", tone: "warning", icon: Eye },
+  TECH_ADOPTED: { label: "Adopted", tone: "success", icon: CircleCheck },
+  TECH_TRIAL: { label: "Trial", tone: "info", icon: CircleDot },
+  TECH_RETIRING: { label: "Retiring", tone: "danger", icon: Archive },
+  // Quality targets
+  NFR_UNMEASURED: { label: "Not measured", tone: "neutral", icon: CircleDashed },
+  NFR_MET: { label: "Met", tone: "success", icon: CircleCheck },
+  NFR_AT_RISK: { label: "At risk", tone: "warning", icon: CircleAlert },
+  NFR_MISSED: { label: "Not met", tone: "danger", icon: CircleX },
+  SUPERSEDED: { label: "Superseded", tone: "neutral", icon: Archive },
   // Phases
   DISCOVERY: { label: "Discovery", tone: "neutral", icon: CircleDashed },
   REQUIREMENTS: { label: "Requirements", tone: "info", icon: CircleDot },

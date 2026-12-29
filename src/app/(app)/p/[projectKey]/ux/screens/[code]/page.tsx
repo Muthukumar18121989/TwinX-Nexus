@@ -60,6 +60,7 @@ export default async function ScreenPage({ params }: { params: Promise<{ project
       changesRequested={lastDecision?.toState === "CHANGES_REQUESTED" && s.designStatus === "IN_DESIGN" ? lastDecision : null}
       canEdit={atLeast(ctx.access.UX, "EDIT") && !ctx.project.archivedAt}
       canApprove={atLeast(ctx.access.UX, "APPROVE") && !ctx.project.archivedAt}
+      buildHref={atLeast(ctx.access.FRONTEND, "VIEW") ? `/p/${ctx.project.key}/frontend?open=${s.id}` : null}
       me={{ id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, image: null }}
     />
   );

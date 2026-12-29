@@ -16,7 +16,7 @@ export function LinkPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px]" disabled={disabled} aria-label={`Link ${label}`}>
+        <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[12px]" disabled={disabled} aria-label={`Link ${label}`}>
           <Plus /> Link
         </Button>
       </PopoverTrigger>
@@ -48,7 +48,7 @@ export function LinkPicker({
         </Command>
         <div className="flex items-center justify-between border-t border-border px-3 py-2">
           <span className="text-[12px] text-fg-muted">{sel.length} selected</span>
-          <Button size="sm" disabled={!changed} onClick={async () => { await onSave(sel); setOpen(false); }}>Save links</Button>
+          <Button type="button" size="sm" disabled={!changed} onClick={async () => { await onSave(sel); setOpen(false); }}>Save links</Button>
         </div>
       </PopoverContent>
     </Popover>

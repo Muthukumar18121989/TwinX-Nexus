@@ -1,6 +1,8 @@
 import "server-only";
 import type { Module, ProjectPhase, Role } from "@prisma/client";
 import { prisma } from "@/server/db";
+import { canApproveTech } from "@/server/rbac/tech";
+import { upcomingReleases } from "@/features/releases/upcoming";
 import { atLeast, buildMatrix, FULL_ACCESS, type AccessMap } from "@/server/rbac/modules";
 import { getProjectSummaries } from "@/features/projects/queries";
 
@@ -12,7 +14,7 @@ import { getProjectSummaries } from "@/features/projects/queries";
 export type DashUser = { id: string; name: string | null; email: string; isAdmin: boolean; isProjectHead: boolean; organizationId: string };
 export type Person = { id: string; name: string | null; email: string; image: string | null };
 
-export type ItemKind = "task" | "design" | "build" | "requirement" | "api" | "defect" | "release";
+export type ItemKind = "task" | "design" | "build" | "requirement" | "api" | "defect" | "release" | "adr" | "contract";
 export type WorkItem = {
   id: string; kind: ItemKind; module: Module; code: string; title: string; status: string;
   projectId: string; projectKey: string; projectName: string; projectColor: string | null;
@@ -72,11 +74,12 @@ export async function loadDashboard(user: DashUser) {
   const canApprove = (projectId: string, m: Module) => atLeast(accessBy.get(projectId)?.access[m], "APPROVE");
   const visible = (m: Module) => ids.filter((id) => canSee(id, m));
 
-  const [tasks, screens, reqs, apis, defects, releases, sprints, summaries, activity] = await Promise.all([
+  const [tasks, screens, reqs, apis, adrs, defects, releases, sprints, summaries, activity] = await Promise.all([
     prisma.task.findMany({ where: { projectId: { in: visible("SPRINTS") }, status: { not: "DONE" } } }),
     prisma.screen.findMany({ where: { projectId: { in: [...new Set([...visible("UX"), ...visible("FRONTEND")])] } } }),
     prisma.requirement.findMany({ where: { projectId: { in: visible("REQUIREMENTS") }, status: { not: "APPROVED" } } }),
-    prisma.api.findMany({ where: { projectId: { in: visible("BACKEND") }, status: { not: "DONE" } } }),
+    prisma.api.findMany({ where: { projectId: { in: visible("BACKEND") }, OR: [{ status: { not: "DONE" } }, { contractStatus: { in: ["IN_REVIEW", "CHANGES_REQUESTED"] } }] } }),
+    prisma.adr.findMany({ where: { projectId: { in: visible("ARCHITECTURE") }, status: { not: "APPROVED" } } }),
     prisma.defect.findMany({ where: { projectId: { in: visible("TESTING") }, status: { in: [...OPEN_DEFECT] } } }),
     prisma.release.findMany({ where: { projectId: { in: visible("DEPLOYMENTS") } }, include: { deployments: { select: { environment: true, status: true } } }, orderBy: { plannedAt: "asc" } }),
     prisma.sprint.findMany({ where: { projectId: { in: visible("SPRINTS") }, status: "ACTIVE" }, include: { tasks: { select: { status: true, points: true } } } }),
@@ -109,7 +112,7 @@ export async function loadDashboard(user: DashUser) {
     const designReady = s.designStatus === "APPROVED" || s.designStatus === "HANDED_OFF";
     if (canSee(s.projectId, "FRONTEND") && s.buildStatus !== "DONE" && (designReady || s.buildStatus !== "NOT_STARTED"))
       items.push({
-        ...base(s.projectId, "frontend"), id: `${s.id}:build`, kind: "build", module: "FRONTEND", code: s.code, title: s.name, status: s.buildStatus,
+        ...base(s.projectId, `frontend?open=${s.id}`), id: `${s.id}:build`, kind: "build", module: "FRONTEND", code: s.code, title: s.name, status: s.buildStatus,
         ownerId: s.developerId, due: s.dueDate, blocked: !!s.blockers, blockedReason: s.blockers, overdue: late(s.dueDate),
         actionable: !s.blockers && s.buildStatus !== "QA", inReview: false, percent: s.buildPercent,
       });
@@ -120,22 +123,23 @@ export async function loadDashboard(user: DashUser) {
       ownerId: r.ownerId, due: null, blocked: false, blockedReason: null, overdue: false,
       actionable: r.status === "DRAFT" || r.status === "CHANGES_REQUESTED", inReview: r.status === "IN_REVIEW",
     });
-  for (const a of apis)
+  for (const a of apis) {
+    const api = { ...base(a.projectId, `backend?open=${a.id}`), code: a.code, title: `${a.method} ${a.path}`, ownerId: a.ownerId, due: null, blocked: false, blockedReason: null, overdue: false };
+    if (a.contractStatus === "IN_REVIEW" || a.contractStatus === "CHANGES_REQUESTED")
+      items.push({ ...api, id: `${a.id}:contract`, kind: "contract", module: "BACKEND", status: a.contractStatus, actionable: a.contractStatus === "CHANGES_REQUESTED", inReview: a.contractStatus === "IN_REVIEW" });
+    if (a.status !== "DONE") items.push({ ...api, id: a.id, kind: "api", module: "BACKEND", status: a.status, actionable: a.status !== "QA", inReview: false });
+  }
+  for (const a of adrs)
     items.push({
-      ...base(a.projectId, "backend"), id: a.id, kind: "api", module: "BACKEND", code: a.code, title: `${a.method} ${a.path}`, status: a.status,
-      ownerId: a.ownerId, due: null, blocked: false, blockedReason: null, overdue: false, actionable: a.status !== "QA", inReview: false,
+      ...base(a.projectId, `architecture?open=${a.id}`), id: a.id, kind: "adr", module: "ARCHITECTURE", code: a.code, title: a.title, status: a.status,
+      ownerId: a.authorId, due: null, blocked: false, blockedReason: null, overdue: false, actionable: a.status !== "IN_REVIEW", inReview: a.status === "IN_REVIEW",
     });
   for (const d of defects)
     items.push({
       ...base(d.projectId, "testing"), id: d.id, kind: "defect", module: "TESTING", code: d.code, title: d.title, status: d.status,
       ownerId: d.assigneeId, due: null, blocked: false, blockedReason: null, overdue: false, actionable: true, inReview: false, severity: d.severity,
     });
-  // A release is still upcoming until it reaches PROD, or until a later release of the same project has
-  // started deploying (it was superseded, e.g. v0.9.0 replaced by v0.9.1).
-  const upcoming = releases.filter((r) => {
-    if (r.deployments.some((d) => d.environment === "PROD" && d.status === "SUCCESS")) return false;
-    return !releases.some((o) => o.projectId === r.projectId && o.id !== r.id && (o.plannedAt?.getTime() ?? 0) > (r.plannedAt?.getTime() ?? 0) && o.deployments.length > 0);
-  });
+  const upcoming = upcomingReleases(releases);
   for (const r of upcoming)
     items.push({
       ...base(r.projectId, "deployments"), id: r.id, kind: "release", module: "DEPLOYMENTS", code: r.version, title: r.notes && r.notes !== `Release ${r.version}` ? r.notes : `Release ${r.version}`,
@@ -147,7 +151,9 @@ export async function loadDashboard(user: DashUser) {
   const approvals: ApprovalItem[] = [];
   for (const it of items) {
     const { role } = accessBy.get(it.projectId)!;
-    if (!canApprove(it.projectId, it.module)) continue;
+    // Decisions and API contracts are signed off by the architect; everything else follows the module's Approve level.
+    const technical = it.kind === "adr" || it.kind === "contract";
+    if (technical ? !canApproveTech(accessBy.get(it.projectId)!) : !canApprove(it.projectId, it.module)) continue;
     if (it.inReview) approvals.push({ ...it, approveAs: role ?? "HEAD" });
     if (it.kind === "release") {
       const key = isHead && !role ? "HEAD" : role!;
@@ -172,7 +178,8 @@ export async function loadDashboard(user: DashUser) {
         rows.set(m.userId, w);
       }
     for (const it of items) {
-      if (!set.has(it.projectId) || !it.ownerId || !rows.has(it.ownerId)) continue;
+      // A contract is part of its API, which is already counted.
+      if (it.kind === "contract" || !set.has(it.projectId) || !it.ownerId || !rows.has(it.ownerId)) continue;
       const w = rows.get(it.ownerId)!;
       w.open++;
       if (it.blocked) w.blocked++;
