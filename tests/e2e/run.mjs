@@ -1,34 +1,8 @@
 // End-to-end checks (Phases 1–2) against a running server (default http://localhost:3000).
 // Usage: npm run e2e   (SCREENSHOTS=dir to save screenshots)
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-const { chromium } = require("playwright");
-import { mkdirSync } from "node:fs";
+import { BASE, assert, check, drawer, finish, launch, login, shot } from "./lib.mjs";
 
-const BASE = process.env.BASE_URL ?? "http://localhost:3000";
-const PASSWORD = "TwinX!demo2026";
-const SHOTS = process.env.SCREENSHOTS;
-if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-
-let passed = 0, failed = 0;
-async function check(name, fn) {
-  try { await fn(); passed++; console.log(`  ✓ ${name}`); }
-  catch (e) { failed++; console.log(`  ✗ ${name}\n      ${e.message.split("\n")[0]}`); }
-}
-function assert(c, msg) { if (!c) throw new Error(msg); }
-
-async function login(browser, email, opts = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: opts.scale ?? 1, colorScheme: opts.dark ? "dark" : "light" });
-  const page = await ctx.newPage();
-  await page.goto(`${BASE}/login`);
-  await page.fill("#email", email);
-  await page.fill("#password", PASSWORD);
-  await Promise.all([page.waitForURL(/\/dashboard/), page.click('button[type="submit"]')]);
-  return { ctx, page };
-}
-const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });
-
-const browser = await chromium.launch();
+const browser = await launch();
 
 console.log("Auth");
 await check("unauthenticated visit redirects to login", async () => {
@@ -261,7 +235,6 @@ await check("dark mode renders projects and overview", async () => {
 console.log("Requirements space (Phase 2)");
 const ba = await login(browser, "ba@twinx.dev", { scale: 2 });
 const po = await login(browser, "po@twinx.dev");
-const drawer = (page) => page.getByRole("dialog");
 let newReqUrl = "";
 await check("BA creates a requirement with acceptance criteria; it gets the next ID", async () => {
   const { page } = ba;
@@ -412,6 +385,4 @@ await check("dark mode: register and document library", async () => {
   await shot(page, "26-documents-dark");
 });
 
-await browser.close();
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+await finish(browser);

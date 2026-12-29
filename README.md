@@ -19,7 +19,7 @@ Sign in as `admin@twinx.dev` (or `ba@`, `po@`, `ux@`, `fe@`, `be@`, `architect@t
 ```bash
 npm run typecheck
 npm run build && npm start &
-npm run e2e                   # Playwright end-to-end checks (Phase 1: 19 checks)
+npm run e2e                   # Playwright end-to-end checks (65 checks; needs a freshly seeded database)
 ```
 
 ## Where things live
@@ -27,12 +27,15 @@ npm run e2e                   # Playwright end-to-end checks (Phase 1: 19 checks
 - `src/server/db.ts` — `projectDb(projectId)` injects `projectId` into every query on project-owned models
 - `src/server/audit.ts` — audit log with before/after diff
 - `src/components/data-table` — the shared table (sort, filter, group, columns, inline edit, bulk, saved views, CSV/XLSX)
+- `src/features/screens/service.ts` — the design workflow (wireframe → in design → in review → approved → handed off); a design is only editable before review
+- `src/app/api/p/[projectKey]/screens` — preview upload; images are checked, stored with a thumbnail, and served only to people who can see the UX module
+- `prisma/seed/phase*.ts` — demo data added once to an existing database, never over real data
 - `src/app/globals.css` — design tokens (light + dark); align with the TwinX Design System here
 
 ## Build phases
 1. ✅ Auth, RBAC, admin, projects dashboard, workspace shell, design system
-2. Requirements + document library
-3. UX module
+2. ✅ Requirements + document library
+3. ✅ UX module: screens and developer handoff, user flows, sitemap, component library
 4. Frontend / Backend / Architecture
 5. Sprints, Testing, Deployments, Overview pipeline
 6. GitHub auto-import

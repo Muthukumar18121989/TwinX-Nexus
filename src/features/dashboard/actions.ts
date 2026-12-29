@@ -5,6 +5,7 @@ import { prisma } from "@/server/db";
 import { requireAccess } from "@/server/rbac/access";
 import { audit } from "@/server/audit";
 import { transitionRequirement } from "@/features/requirements/service";
+import { transitionScreen } from "@/features/screens/service";
 
 type Result = { ok: true } | { ok: false; error: string };
 type Kind = "requirement" | "design" | "release";
@@ -19,13 +20,8 @@ export async function decideApproval(projectKey: string, kind: Kind, id: string,
       await transitionRequirement(ctx, id, decision === "approve" ? "approve" : "changes", comment ?? (decision === "changes" ? "Sent back from the dashboard" : undefined));
     } else if (kind === "design") {
       const ctx = await requireAccess(projectKey, "UX", "APPROVE");
-      const screen = await prisma.screen.findFirstOrThrow({ where: { id, projectId: ctx.project.id } });
-      if (screen.designStatus !== "IN_REVIEW") throw new Error("This design is no longer in review.");
-      await prisma.$transaction([
-        prisma.screen.update({ where: { id }, data: { designStatus: decision === "approve" ? "APPROVED" : "IN_DESIGN" } }),
-        prisma.approval.create({ data: { projectId: ctx.project.id, entityType: "SCREEN", entityId: id, fromState: "IN_REVIEW", toState: decision === "approve" ? "APPROVED" : "CHANGES_REQUESTED", actorId: ctx.user.id, comment } }),
-      ]);
-      await audit({ actorId: ctx.user.id, projectId: ctx.project.id, action: decision === "approve" ? "APPROVE" : "UPDATE", entityType: "Screen", entityId: id, summary: `${decision === "approve" ? "approved the design for" : "sent back the design for"} ${screen.name}` });
+      // Same workflow as the screen page: snapshots the approved spec and notifies the designer.
+      await transitionScreen(ctx, id, decision === "approve" ? "approve" : "changes", comment ?? (decision === "changes" ? "Sent back from the dashboard" : undefined));
     } else {
       const ctx = await requireAccess(projectKey, "DEPLOYMENTS", "APPROVE");
       const rel = await prisma.release.findFirstOrThrow({ where: { id, projectId: ctx.project.id } });

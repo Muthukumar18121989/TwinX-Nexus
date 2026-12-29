@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { EntityType } from "@prisma/client";
@@ -143,6 +144,7 @@ function Body({
     if (r.ok) { toast.success("Links updated"); await onChanged(); } else toast.error(r.error);
   };
 
+  const canOpenScreens = detail.canOpenScreens;
   const who = (uid: string) => detail.users.find((u) => u.id === uid);
 
   return (
@@ -235,7 +237,7 @@ function Body({
                     {items.map((i) => (
                       <li key={i.id} className="flex items-center gap-2 text-[13px]">
                         {i.code !== "DOC" && <span className="font-mono text-[11px] text-fg-subtle">{i.code}</span>}
-                        <span className="min-w-0 flex-1 truncate">{i.title}</span>
+                        {g.key === "screens" && canOpenScreens ? <Link href={`/p/${projectKey}/ux/screens/${i.code}`} className="min-w-0 flex-1 truncate hover:text-brand hover:underline">{i.title}</Link> : <span className="min-w-0 flex-1 truncate">{i.title}</span>}
                         {i.status && <StatusChip status={i.status} />}
                       </li>
                     ))}

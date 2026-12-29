@@ -208,6 +208,7 @@ export async function getRequirementDetail(projectKey: string, id: string) {
     acceptanceCriteria: (req.acceptanceCriteria as string[] | null) ?? [], lockedAt: req.lockedAt, sourceDocument: req.sourceDocument,
     revisions: req.revisions.map((r) => ({ version: r.version, approvedAt: r.approvedAt, approvedById: r.approvedById, snapshot: r.snapshot as { title: string; descriptionText: string | null; acceptanceCriteria: string[] } })),
     trace,
+    canOpenScreens: view("UX"),
     approvals: approvals.map((a) => ({ id: a.id, fromState: a.fromState, toState: a.toState, actorId: a.actorId, comment: a.comment, createdAt: a.createdAt })),
     comments: comments.map((c) => ({ id: c.id, authorId: c.authorId, body: c.body, createdAt: c.createdAt })),
     users,
