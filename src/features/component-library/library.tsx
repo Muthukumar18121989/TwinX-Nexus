@@ -98,7 +98,7 @@ function Editor({ projectKey, row, canEdit, onSaved, onClose }: { projectKey: st
         </DrawerSection>
       )}
       {canEdit && (
-        <div className="sticky bottom-0 -mx-6 -mb-5 flex items-center gap-2 border-t border-border bg-surface-raised px-6 py-3">
+        <div className="sticky -bottom-5 -mx-6 -mb-5 flex items-center gap-2 border-t border-border bg-surface-raised px-6 py-3">
           {row && <Button type="button" size="sm" variant="ghost" className="text-danger" disabled={pending} onClick={() => { if (window.confirm(`Delete ${row.name} from the library? This can't be undone.`)) start(async () => { const r = await deleteComponent(projectKey, row.id); if (r.ok) { toast.success(`Deleted ${row.name}`); onClose(); router.refresh(); } else toast.error(r.error); }); }}><Trash2 /> Delete</Button>}
           <Button size="sm" type="submit" className="ml-auto" disabled={pending || !dirty}>{pending ? "Saving…" : row ? "Save changes" : "Add component"}</Button>
         </div>

@@ -7,7 +7,9 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { decideApproval } from "./actions";
 
-export function ApprovalActions({ projectKey, kind, id, label }: { projectKey: string; kind: "requirement" | "design" | "release"; id: string; label: string }) {
+export type ApprovalKind = "requirement" | "design" | "release" | "adr" | "contract";
+
+export function ApprovalActions({ projectKey, kind, id, label }: { projectKey: string; kind: ApprovalKind; id: string; label: string }) {
   const [pending, start] = React.useTransition();
   const router = useRouter();
   const run = (decision: "approve" | "changes") =>

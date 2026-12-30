@@ -632,7 +632,9 @@ model Screen {
   dueDate         DateTime?
   blockers        String?
   checklist       Json? // { uiBuilt, responsive, apiIntegrated, unitTests, a11y, designQa }
+  prCheckedAt     DateTime? // last time prStatus was read from GitHub
   stagingShotKey  String?
+  stagingUrl      String? // where the built screen can be opened
   sourceHash      String? // last imported file hash, to detect changes
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -641,6 +643,7 @@ model Screen {
   iaNodes    IANode[]
   hotspots   Hotspot[]
   versions   ScreenVersion[]
+  buildShots BuildShot[]
 
   @@unique([projectId, code])
   @@index([projectId, designStatus])
@@ -669,6 +672,25 @@ model ScreenVersion {
   createdAt   DateTime @default(now())
 
   @@unique([screenId, version])
+}
+
+// Screenshot of the built screen, compared with the approved design. The newest one is current.
+model BuildShot {
+  id          String   @id @default(cuid())
+  projectId   String
+  screenId    String
+  screen      Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  storageKey  String
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  width       Int?
+  height      Int?
+  data        Bytes? // image bytes when no S3 bucket is configured (storageKey "db:")
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([screenId, createdAt])
 }
 
 model Component {
@@ -781,20 +803,27 @@ model Api {
   environments   Environment[]
   serviceId      String?
   service        Service?      @relation(fields: [serviceId], references: [id])
+  contractStatus ApprovalState @default(DRAFT) // architect's sign-off on the request/response contract
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @default(now()) @updatedAt
 
   @@unique([projectId, method, path])
 }
 
 model Service {
-  id        String   @id @default(cuid())
-  projectId String
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  name      String
-  kind      String // SERVICE, DATABASE, QUEUE
-  tables    String[]
-  ownerId   String?
-  status    String   @default("ACTIVE")
-  apis      Api[]
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  kind        String // SERVICE, DATABASE, QUEUE, CACHE, STORAGE
+  description String?
+  repoUrl     String?
+  tables      String[]
+  ownerId     String?
+  status      String   @default("ACTIVE") // see SERVICE_STATUSES
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  apis        Api[]
 }
 
 model Adr {
@@ -808,29 +837,45 @@ model Adr {
   consequences String        @db.Text
   status       ApprovalState @default(DRAFT)
   decidedAt    DateTime?
+  authorId     String?
+  supersedesId String? // the earlier decision this one replaces once approved
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @default(now()) @updatedAt
 
   @@unique([projectId, code])
 }
 
 model Diagram {
-  id         String  @id @default(cuid())
-  projectId  String
-  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title      String
-  kind       String // MERMAID, DRAWIO, IMAGE
-  source     String? @db.Text
-  storageKey String?
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  kind        String // MERMAID, DRAWIO, IMAGE
+  source      String?  @db.Text // Mermaid text, or a draw.io link
+  storageKey  String?
+  description String?
+  fileName    String?
+  mimeType    String?
+  data        Bytes? // image bytes when no S3 bucket is configured (storageKey "db:")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
 }
 
 // Tech stack, environments, integrations, NFRs in one registry.
 model TechItem {
-  id        String  @id @default(cuid())
+  id        String   @id @default(cuid())
   projectId String
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   category  String // STACK, ENVIRONMENT, INTEGRATION, NFR
   name      String
-  details   Json?
+  details   Json? // fields per category, see REGISTRY
   status    String?
+  ownerId   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([projectId, category])
 }
 
 // ───────────── Sprints ─────────────

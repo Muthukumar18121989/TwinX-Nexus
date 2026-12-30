@@ -1,6 +1,6 @@
 // Shared presentational pieces for the dashboard. No server-only imports, so client panels can use them too.
 import Link from "next/link";
-import { Ban, Bug, FileText, KanbanSquare, Monitor, PenTool, Rocket, Server, type LucideIcon } from "lucide-react";
+import { Ban, Bug, FileText, FileJson2, KanbanSquare, Monitor, Network, PenTool, Rocket, Server, type LucideIcon } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { StatusChip } from "@/components/patterns/status-chip";
 import { cn, formatDate } from "@/lib/utils";
@@ -14,6 +14,8 @@ export const KIND: Record<ItemKind, { label: string; icon: LucideIcon }> = {
   api: { label: "API", icon: Server },
   defect: { label: "Bug", icon: Bug },
   release: { label: "Release", icon: Rocket },
+  adr: { label: "Decision", icon: Network },
+  contract: { label: "API contract", icon: FileJson2 },
 };
 
 /** A card with a consistent header. As a direct grid child it stretches to the row, so neighbours line up. */

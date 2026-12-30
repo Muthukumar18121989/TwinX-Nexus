@@ -32,7 +32,7 @@ type Props = {
   requirements: { id: string; code: string; title: string; status: string }[]; requirementOptions: { id: string; label: string }[] | null;
   people: Person[]; library: { id: string; name: string; category: string | null }[]; screens: { id: string; code: string; name: string }[];
   comments: { id: string; authorId: string; body: string; createdAt: Date }[]; activity: { id: string; actorId: string; summary: string | null; createdAt: Date }[]; users: U[];
-  changesRequested: { comment: string | null; actorId: string; createdAt: Date } | null; canEdit: boolean; canApprove: boolean; me: U;
+  changesRequested: { comment: string | null; actorId: string; createdAt: Date } | null; canEdit: boolean; canApprove: boolean; buildHref: string | null; me: U;
 };
 const TABS = [["components", "Components"], ["notes", "Notes"], ["details", "Details"], ["comments", "Comments"], ["history", "History"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -87,7 +87,7 @@ export function ScreenDetail(props: Props) {
         <div className="rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-[13px]"><span className="font-medium">{who(props.changesRequested.actorId)?.name ?? "The reviewer"} asked for changes</span> <span className="text-fg-muted">{timeAgo(props.changesRequested.createdAt)}</span><p className="mt-0.5">{props.changesRequested.comment}</p></div>
       )}
       {s.designStatus === "HANDED_OFF" && (
-        <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success-soft px-4 py-2.5 text-[13px]"><Code2 className="size-4 text-success" /><span><span className="font-medium">Ready for development</span>{s.readyForDevAt && ` since ${formatDate(s.readyForDevAt, { day: "numeric", month: "short", year: "numeric" })}`}. The design below is final.</span><span className="ml-auto"><StatusChip status={s.buildStatus} /></span></div>
+        <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success-soft px-4 py-2.5 text-[13px]"><Code2 className="size-4 text-success" /><span><span className="font-medium">Ready for development</span>{s.readyForDevAt && ` since ${formatDate(s.readyForDevAt, { day: "numeric", month: "short", year: "numeric" })}`}. The design below is final.</span><span className="ml-auto">{props.buildHref ? <Link href={props.buildHref} aria-label="Open in the build tracker" title="Open in the build tracker"><StatusChip status={s.buildStatus} /></Link> : <StatusChip status={s.buildStatus} />}</span></div>
       )}
       {canEdit && !editable && s.designStatus !== "HANDED_OFF" && <p className="flex items-center gap-1.5 text-[12px] text-fg-muted"><Lock className="size-3.5" /> {s.designStatus === "IN_REVIEW" ? "Locked while in review. Withdraw it to make changes." : "Approved and locked. Hand it off, or start a new version to change it."}</p>}
 

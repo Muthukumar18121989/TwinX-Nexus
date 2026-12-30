@@ -17,9 +17,10 @@ Sign in as `admin@twinx.dev` (or `ba@`, `po@`, `ux@`, `fe@`, `be@`, `architect@t
 
 ## Checks
 ```bash
-npm run typecheck
-npm run build && npm start &
-npm run e2e                   # Playwright end-to-end checks (65 checks; needs a freshly seeded database)
+npm run typecheck && npm run lint
+npm test                      # unit tests: OpenAPI import, build rules
+npm run build && GITHUB_API_URL=http://127.0.0.1:4545 npm start &
+npm run e2e                   # Playwright end-to-end checks (92 checks; needs a freshly seeded database). They stand in for GitHub on port 4545
 ```
 
 ## Where things live
@@ -29,6 +30,11 @@ npm run e2e                   # Playwright end-to-end checks (65 checks; needs a
 - `src/components/data-table` — the shared table (sort, filter, group, columns, inline edit, bulk, saved views, CSV/XLSX)
 - `src/features/screens/service.ts` — the design workflow (wireframe → in design → in review → approved → handed off); a design is only editable before review
 - `src/app/api/p/[projectKey]/screens` — preview upload; images are checked, stored with a thumbnail, and served only to people who can see the UX module
+- `src/features/build` — the build tracker; `rules.ts` holds when a screen may start or be Done
+- `src/features/apis` — API tracker, contract review and the OpenAPI / Swagger import (`openapi.ts`)
+- `src/features/adrs`, `diagrams`, `registry` — architecture decisions, diagrams (Mermaid, images, draw.io links) and the four registers
+- `src/server/rbac/tech.ts` — who signs off decisions and API contracts
+- `src/server/github.ts` — reads pull request status; private repositories need a token under Admin > Integrations
 - `prisma/seed/phase*.ts` — demo data added once to an existing database, never over real data
 - `src/app/globals.css` — design tokens (light + dark); align with the TwinX Design System here
 
@@ -36,7 +42,7 @@ npm run e2e                   # Playwright end-to-end checks (65 checks; needs a
 1. ✅ Auth, RBAC, admin, projects dashboard, workspace shell, design system
 2. ✅ Requirements + document library
 3. ✅ UX module: screens and developer handoff, user flows, sitemap, component library
-4. Frontend / Backend / Architecture
+4. ✅ Frontend build tracker, API and services tracker, architecture decisions, diagrams and registers
 5. Sprints, Testing, Deployments, Overview pipeline
 6. GitHub auto-import
 7. AI Assistant (RAG + actions)

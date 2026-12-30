@@ -5,10 +5,12 @@ import { prisma } from "@/server/db";
 import { requireAccess } from "@/server/rbac/access";
 import { audit } from "@/server/audit";
 import { transitionRequirement } from "@/features/requirements/service";
+import { transitionAdr } from "@/features/adrs/service";
+import { transitionContract } from "@/features/apis/service";
 import { transitionScreen } from "@/features/screens/service";
 
 type Result = { ok: true } | { ok: false; error: string };
-type Kind = "requirement" | "design" | "release";
+type Kind = "requirement" | "design" | "release" | "adr" | "contract";
 type Decision = "approve" | "changes";
 
 /** Approve or send back an item from the dashboard. Checks Approve level on the item's module. */
@@ -22,6 +24,11 @@ export async function decideApproval(projectKey: string, kind: Kind, id: string,
       const ctx = await requireAccess(projectKey, "UX", "APPROVE");
       // Same workflow as the screen page: snapshots the approved spec and notifies the designer.
       await transitionScreen(ctx, id, decision === "approve" ? "approve" : "changes", comment ?? (decision === "changes" ? "Sent back from the dashboard" : undefined));
+    } else if (kind === "adr" || kind === "contract") {
+      // The architect can sign these off with Edit, so the services check the level themselves.
+      const ctx = await requireAccess(projectKey, "ARCHITECTURE", "EDIT");
+      const note = comment ?? (decision === "changes" ? "Sent back from the dashboard" : undefined);
+      await (kind === "adr" ? transitionAdr : transitionContract)(ctx, id, decision, note);
     } else {
       const ctx = await requireAccess(projectKey, "DEPLOYMENTS", "APPROVE");
       const rel = await prisma.release.findFirstOrThrow({ where: { id, projectId: ctx.project.id } });

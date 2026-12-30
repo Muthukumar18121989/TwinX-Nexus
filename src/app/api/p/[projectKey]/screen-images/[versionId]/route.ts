@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db";
-import { AccessError, requireAccess } from "@/server/rbac/access";
+import { requireAccess } from "@/server/rbac/access";
 import { readStored } from "@/server/storage";
+import { imageError, imageResponse } from "@/server/storage/image";
 
 export const runtime = "nodejs";
 
@@ -13,17 +14,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ projectK
     const v = await prisma.screenVersion.findFirst({ where: { id: versionId, projectId: ctx.project.id, storageKey: { not: null } }, select: { storageKey: true, mimeType: true, thumb: small, data: !small } });
     if (!v) return new Response("Not found", { status: 404 });
     const bytes = small && v.thumb ? Buffer.from(v.thumb) : await readStored({ storageKey: v.storageKey!, data: v.data ?? null });
-    return new Response(new Uint8Array(bytes), {
-      headers: {
-        "Content-Type": small && v.thumb ? "image/webp" : v.mimeType!,
-        "Content-Length": String(bytes.length),
-        // An image never changes once its version is saved.
-        "Cache-Control": "private, max-age=31536000, immutable",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "sandbox; default-src 'none'",
-      },
-    });
+    return imageResponse(bytes, small && v.thumb ? "image/webp" : v.mimeType!);
   } catch (e) {
-    return new Response(e instanceof AccessError ? "Forbidden" : "Not found", { status: e instanceof AccessError ? 403 : 404 });
+    return imageError(e);
   }
 }

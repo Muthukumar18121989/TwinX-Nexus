@@ -2,15 +2,16 @@
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ApprovalActions } from "./approval-actions";
+import { ApprovalActions, type ApprovalKind } from "./approval-actions";
 import { EmptyLine, ItemRow, Panel } from "./ui";
 import type { ApprovalItem, Person, WorkItem } from "./queries";
 
-type Filter = "all" | "requirement" | "design" | "release";
+type Filter = "all" | "requirement" | "design" | "technical" | "release";
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "requirement", label: "Requirements" },
   { value: "design", label: "Designs" },
+  { value: "technical", label: "Technical" },
   { value: "release", label: "Releases" },
 ];
 
@@ -37,16 +38,18 @@ function FilterPills({ value, onChange, counts }: { value: Filter; onChange: (f:
 }
 
 export function ApprovalsPanel({ approvals, people }: { approvals: ApprovalItem[]; people: Record<string, Person> }) {
+  const group = (a: ApprovalItem) => (a.kind === "adr" || a.kind === "contract" ? "technical" : a.kind);
   const [filter, setFilter] = React.useState<Filter>("all");
   const counts = {
     all: approvals.length,
     requirement: approvals.filter((a) => a.kind === "requirement").length,
     design: approvals.filter((a) => a.kind === "design").length,
+    technical: approvals.filter((a) => group(a) === "technical").length,
     release: approvals.filter((a) => a.kind === "release").length,
   };
-  const shown = filter === "all" ? approvals : approvals.filter((a) => a.kind === filter);
+  const shown = filter === "all" ? approvals : approvals.filter((a) => group(a) === filter);
   return (
-    <Panel title="Pending approvals" count={approvals.length} subtitle="Requirements and designs in review, and releases waiting for sign-off." testId="approvals" id="approvals">
+    <Panel title="Pending approvals" count={approvals.length} subtitle="Requirements, designs, decisions and API contracts in review, and releases waiting for sign-off." testId="approvals" id="approvals">
       {approvals.length === 0 ? (
         <EmptyLine>Nothing is waiting for your approval.</EmptyLine>
       ) : (
@@ -58,7 +61,7 @@ export function ApprovalsPanel({ approvals, people }: { approvals: ApprovalItem[
                 key={a.kind + a.id}
                 item={a}
                 owner={a.ownerId ? people[a.ownerId] ?? null : null}
-                actions={<ApprovalActions projectKey={a.projectKey} kind={a.kind as "requirement" | "design" | "release"} id={a.id.split(":")[0]} label={a.code} />}
+                actions={<ApprovalActions projectKey={a.projectKey} kind={a.kind as ApprovalKind} id={a.id.split(":")[0]} label={a.code} />}
               />
             ))}
           </ul>

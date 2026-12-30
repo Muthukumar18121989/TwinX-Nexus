@@ -14,3 +14,9 @@ export function refreshUx(projectKey: string) {
   revalidatePath(`/p/${projectKey}/ux`, "layout");
   revalidatePath("/dashboard");
 }
+
+/** Refresh the module pages named by slug ("frontend", "backend", …) and the dashboards that summarise them. */
+export function refreshModules(projectKey: string, ...slugs: string[]) {
+  for (const s of slugs) revalidatePath(`/p/${projectKey}/${s}`, "layout");
+  revalidatePath("/dashboard");
+}
